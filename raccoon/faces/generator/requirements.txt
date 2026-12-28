@@ -1,0 +1,3 @@
+# The published headers were made with this version. Other versions work too,
+# but may round a few edge pixels differently.
+Pillow==11.1.0
