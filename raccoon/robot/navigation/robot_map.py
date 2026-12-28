@@ -63,7 +63,7 @@ class RobotMap:
         if number != self.number:
             self.face = None
             if self.start and self.start[0] == self.number == number - 1 and self.sure:
-                # "Start from here": its gyroscope, corrected until now, knows better than the
+                # "The start is here": its gyroscope, corrected until now, knows better than the
                 # guide where it looks. Not if it has restarted, then the number is another one.
                 self.face = self.start[2] - self.heard[-1][3]
             self.heard, self.mark, self.before, self.number = [], None, None, number

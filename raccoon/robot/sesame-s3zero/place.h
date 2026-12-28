@@ -4,7 +4,7 @@
 // put obstacles on the map (message q). The map of the main page (map-page.h) draws all this.
 //
 // Centimetres from the start: x to the right and y ahead of how the robot was when it was switched on, or when somebody
-// pressed "Start from here" (message h). Its direction is in degrees, 0 at the start, left is positive.
+// pressed "The start is here" (message h). Its direction is in degrees, 0 at the start, left is positive.
 float placeX = 0, placeY = 0;
 float startHeading = 0;    // the gyroscope at the start
 bool placeSure = true;     // false after a fall, when somebody lifts it on its side, or if it has walked without sensor
@@ -68,11 +68,11 @@ void trackWalk(float dt, float left, float right, float rate, float strideLength
 void checkPlace() {
   // Until the first order it is at the start, however it is turned: it may have been switched on in the hand.
   if (!uprightKnown && !placeX && !placeY) startHeading = heading;
-  // Once it is upright again "Start from here" counts, also before the first order after a fall.
+  // Once it is upright again "The start is here" counts, also before the first order after a fall.
   if (bodyOk ? (fallLock || uprightKnown) && tilt > 40 : fallLock) placeSure = false;
 }
 
-// "Start from here". It is pressed after carrying the robot, so nobody knows any more where the obstacles are: the PC
+// "The start is here". It is pressed after carrying the robot, so nobody knows any more where the obstacles are: the PC
 // sends them again.
 void startHere() {
   for (Obstacle &o : obstacles) o.radius = 0;

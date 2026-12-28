@@ -100,21 +100,25 @@ The pins are already the ones of our pictures: servos 4, 5, 6, 7, 10, 11, 12, 13
 2. Connect the phone to the Wi-Fi network **Sesame-Controller**, password `12345678`. If the phone says there is no Internet,
    stay connected.
 3. The page usually opens by itself. If not, open `http://192.168.4.1`.
-4. The page starts in Italian. Press **English** under *Lingua*: the robot remembers it.
-5. Press **Stand up**, then move the orange circle.
+4. The page starts in Italian. Under **Opzioni** press **English**: the robot remembers it.
+5. Press **Stand up**, then push the yellow stick.
 
-<img src="images/phone-page.png" width="300" alt="The phone page: Stand up, Sit down, joystick, three speeds and the red STOP button">
+<img src="images/phone-page.png" width="300" alt="The phone page: map, four tabs, stick, three speeds and the red STOP button">
 
-Below STOP there is a **map**: the floor in tiles of 40 cm, the robot, where it has been and the start (green flag). Turn it
-with a finger. **Back to the start** makes the robot walk back by itself; STOP, the joystick or a fall end it. **Start from
-here** puts the start where the robot is now: press it after you have carried the robot, because it does not notice.
-The place is an estimate, from the steps and the balance sensor. Measured with a webcam on a tiled floor, walks with curves:
-back at the start it was off by 6 cm (14 at worst) after walks of 0.3 to 1.6 metres, and by 9 cm (20 at worst) after 1.8 to
-3.2 metres. The longer the walk, the bigger the error. With the webcam of the PC the
-[automatic guide](robot/navigation/README.md) corrects place and direction, and adds the obstacles.
+Stick, speeds and **STOP** are always there, under your thumbs. Above them there are four pages: **Map**, **Moves**, **Faces**
+and **Settings**; swipe or touch their names. While you drive they make room for the floor. The first line says what the robot
+is doing and how long is left. Under **Settings** you can put the stick on the right.
+
+The **map** shows the floor in tiles of 40 cm, the robot, where it has been and the start (green flag). Turn it with a
+finger. **Back to the start** makes the robot walk back by itself; STOP, the stick or a fall end it. **The start is
+here** puts the start where the robot is now: press it after you have carried the robot, because it does not notice. The
+place is an estimate, from the steps and the balance sensor. Measured with a webcam on a tiled floor, walks with curves:
+back at the start it was off by 6 cm (14 at worst) after walks of 0.3 to 1.6 metres, and by 9 cm (20 at worst) after 1.8
+to 3.2 metres. The longer the walk, the bigger the error. With the webcam of the PC the [automatic
+guide](robot/navigation/README.md) corrects place and direction, and adds the obstacles.
 
 **Do the compass once**, or the way back will be off by more: each sensor counts some percent too few or too many degrees.
-Under **Compass**: put the robot along a line of the floor, press **Turn 5 times**, straighten it with the joystick if it
+Under **Settings**, **Compass**: put the robot along a line of the floor, press **Turn 5 times**, straighten it with the stick if it
 ends askew, then press **It is straight**. The robot remembers it.
 
 **Keep level** holds the body flat while the floor under it tilts, for example on a board: it stands still and bends its
@@ -122,7 +126,7 @@ knees. The first time after power-on it nods, to learn where its nose is, so lea
 is how it was resting before its first order: **switch it on and press Stand up on a flat floor**, then put it on the board.
 It makes up for about 8 degrees; on a steeper floor it does what it can. It stops by itself after 5 minutes.
 
-Below the joystick there are three speeds, two themes, language, PIN, display brightness, moves and faces. **Low power** makes
+**Settings** has two themes, language, PIN and the brightness of its screen. **Low power** makes
 it sit down and save energy; it also does this by itself after 60 seconds sitting still. The battery percentage with a `~` is
 only an estimate from the time of use: press **Battery charged** after every charge. **Advanced settings and Wi-Fi** opens the
 page of the original project, in English only. There **Manual Motor Control** moves one leg at a time: make the robot sit down
@@ -133,8 +137,8 @@ first, while it stands the sliders are refused.
 | What happens | What the robot does |
 |---|---|
 | You press **STOP** | All 8 motors off at once. It does not go back to standing first. If another phone, or the PC, is driving at that moment, it must let go and start again |
-| You leave the page, or lock the phone, with your finger on the joystick | The same as STOP |
-| You lift your finger from the joystick | Back to standing in 0.2 seconds, and it stays standing |
+| You leave the page, or lock the phone, with your finger on the stick | The same as STOP |
+| You lift your finger from the stick | Back to standing in 0.2 seconds, and it stays standing |
 | The phone goes silent while you drive, also with an arrow of the advanced page | After 0.7 seconds, back to standing |
 | The gamepad on the advanced page is switched off or unplugged while it drives | Back to standing |
 | The phone that started a move closes the page or loses the Wi-Fi | The move ends and it goes back to standing. Noticing a lost phone can take 6 seconds |

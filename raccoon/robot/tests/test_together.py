@@ -479,7 +479,7 @@ class PhonePage(unittest.TestCase):
         self.assertEqual(self.page.inner_text("#statusText"), "Connected")
         self.page.click("text=Stand up")
         self.wait(1.2)
-        self.assertEqual(self.page.inner_text("#statusText"), "standing up")
+        self.assertEqual(self.page.inner_text("#statusText"), "Standing up")
         self.wait(2)
         self.assertEqual(self.robot(), (8, ""))
 
@@ -515,11 +515,11 @@ class PhonePage(unittest.TestCase):
         self.page.click("#goHome")
         self.wait(1.5)
         self.assertEqual(self.robot(), (8, "home"))
-        self.assertEqual(self.page.inner_text("#statusText"), "going back")
+        self.assertEqual(self.page.inner_text("#statusText"), "Going back")
         self.page.click("#stop")
         self.wait(0.4)
         self.assertEqual(self.robot(), (0, ""), "STOP on the way back")
-        self.page.click("text=Start from here")
+        self.page.click("text=The start is here")
         self.wait(1.2)
         self.assertRegex(self.page.inner_text("#mapText"), r"^0\.0 m")
 

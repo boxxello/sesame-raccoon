@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The phone page (inside drive.h) and the advanced one (captive-portal.h) in a real browser with a
+"""The phone page (phone-page.h) and the advanced one (captive-portal.h) in a real browser with a
 fake robot. Nothing is sent to a real one.
 
-Usage: test_page.py [main|advanced] [drive.h]      without main or advanced: both pages
+Usage: test_page.py [main|advanced] [phone-page.h]      without main or advanced: both pages
+       ONLY=REGEX test_page.py ...      only the tests with that in their name, for example ONLY=pin
 Needs playwright and Google Chrome.
 """
 
@@ -14,7 +15,7 @@ from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = [a for a in sys.argv[1:] if a in ("main", "advanced")] or ["main", "advanced"]
 SOURCE = next(
-    (a for a in sys.argv[1:] if a not in PAGES), os.path.join(HERE, "../sesame-s3zero/drive.h")
+    (a for a in sys.argv[1:] if a not in PAGES), os.path.join(HERE, "../sesame-s3zero/phone-page.h")
 )
 HTML = re.search(r'R"HTML\((.*?)\)HTML"', open(SOURCE).read(), re.S).group(1)
 MAP_SOURCE = os.path.join(os.path.dirname(SOURCE), "map-page.h")
@@ -117,6 +118,7 @@ class Phone:
         self.touch = self.context.new_cdp_session(self.page)
         self.map = {"obstacles": [], "trail": [[0, 0]]}  # the answer of /map
         self.map_js = MAP_JS  # None: the script does not arrive
+        self.body = {"sensor": True, "tilt": 0}  # the answer of /body
         self.html = HTML.replace(
             "<script>", FAKE_ROBOT % (0 if italian else 1, MAIN_PASSWORD) + "<script>", 1
         )
@@ -130,8 +132,8 @@ class Phone:
             route.abort()
         elif url == "/map.js":
             route.fulfill(body=self.map_js, content_type="text/javascript; charset=utf-8")
-        elif url == "/map":
-            route.fulfill(json=self.map)
+        elif url in ("/map", "/body"):
+            route.fulfill(json=self.map if url == "/map" else self.body)
         else:
             route.fulfill(body=self.html, content_type="text/html; charset=utf-8")
 
@@ -198,23 +200,26 @@ def on_screen(phone, id):
     }})()""")
 
 
-# Texts of the top line that are wider than their place, or that touch the next one.
+# Texts at the top that are one on the other.
 OVERLAP = """(() => {
   const boxes = ['statusText', 'battery', 'signal'].map(id => {
     const range = document.createRange();
     range.selectNodeContents(document.getElementById(id));
     return range.getBoundingClientRect();
   }).filter(b => b.width);
-  return boxes.some((b, i) => i && boxes[i - 1].right > b.left);
+  const over = (a, b) => a.right > b.left && b.right > a.left && a.bottom > b.top + 1 && b.bottom > a.top + 1;
+  return boxes.some((a, i) => boxes.slice(i + 1).some(b => over(a, b)));
 })()"""
 
 
 def test_layout(browser, italian, width):
     name = f"{'Italian' if italian else 'English'} {width} px"
     phone = Phone(browser, italian, width, 568 if width == 320 else 740)
+    # The two of the PIN are measured inside their page, which can be swiped away and scrolled.
     places = """JSON.stringify(['joystick', 'stop', 'newPin', 'savePin'].map(id => {
-      const b = document.getElementById(id).getBoundingClientRect();
-      return [b.left, b.top + scrollY, b.width, b.height].map(Math.round);
+      const b = document.getElementById(id).getBoundingClientRect(), page = document.getElementById('settings');
+      const p = id.endsWith('Pin') ? page.getBoundingClientRect() : { left: 0, top: 0 };
+      return [b.left - p.left, b.top - p.top + (id.endsWith('Pin') ? page.scrollTop : 0), b.width, b.height].map(Math.round);
     }))"""
     first = phone.run(places)
     jumps = []
@@ -336,6 +341,65 @@ def test_stop_both_ways(browser):
     phone.close("STOP on both ways")
 
 
+def test_stop_always(browser):
+    """STOP with the other hand busy, with a thumb that slides onto it, twice in a row."""
+    phone = Phone(browser, False, 390, 844)
+    page = phone.page
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    phone.run("""window.canceled = 0;
+      document.getElementById('moves').addEventListener('pointercancel', () => canceled++)""")
+    points = [{"x": 100, "y": 400, "id": 0}]
+    phone.touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": points})
+    for y in range(390, 320, -10):
+        points = [{"x": 100, "y": y, "id": 0}]
+        phone.touch.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": points})
+        phone.wait(20)
+    phone.log()
+    points += [{"x": 200, "y": 815, "id": 1}]
+    phone.touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": points})
+    phone.wait(100)
+    check("STOP always: while a list scrolls", phone.run("canceled") and phone.log() == ["s"])
+    phone.lift()
+
+    phone.requests.clear()
+    phone.hold_stick()
+    phone.finger("touchMove", "stop")
+    phone.wait(300)
+    log = phone.log()
+    check("STOP always: the thumb slides onto it", log[-1:] == ["s"] and log.count("s") == 1, log)
+    check("STOP always: also over HTTP", sum("/cmd?stop=" in r for r in phone.requests) == 1, phone.requests)
+    phone.lift()
+
+    phone.log()
+    phone.hold_stick()
+    page.set_viewport_size({"width": 844, "height": 390})
+    phone.wait(300)
+    log = phone.log()
+    check("STOP always: phone turned, the stick is let go", log[-1:] == ["r"] and log.count("r") == 1, log)
+    phone.lift()
+    page.set_viewport_size({"width": 390, "height": 844})
+
+    phone.run("robot.stops++; robot.stops++")  # as if the first answer came between two presses
+    page.tap("#stop")
+    phone.wait(100)
+    phone.run("robot.stops++; socketNow().news()")
+    phone.wait(300)
+    check("STOP always: two presses are both mine", "motors off" in phone.text("statusText"), phone.text("statusText"))
+    phone.close("STOP always")
+
+    phone = Phone(browser, False)
+    phone.context.add_init_script("""Object.defineProperty(window, 'localStorage',
+      { get() { if (window.LOG_READY) throw new DOMException('no', 'SecurityError'); return {} } })""")
+    phone.html = phone.html.replace("const socketNow", "window.LOG_READY = true;\nconst socketNow", 1)
+    phone.open()
+    phone.log()
+    phone.hold_stick()
+    check("no site data: it drives", "g 0.00 1.00" in phone.log())
+    phone.lift()
+    phone.close("no site data")
+
+
 def test_stopped_elsewhere(browser):
     """STOP from another phone, or a fall: the page lets the stick go, only a new touch counts."""
     phone = Phone(browser)
@@ -441,6 +505,95 @@ def test_stop_in_view(browser):
         phone.close(name)
 
 
+# What can be ordered with a button: nothing gets lost when the page changes.
+ORDERS = """p up|p down|p home|h|z|c|p turns|d|p level|p race|p box|p wag|p stretch|p spin|p square|p sleep|p wave|p dance
+|p bow|p point|p pushup|p shake|p cute|p shrug|p swim|p worm|p crab|f happy|f love|f surprised|f sad|f angry|f sleepy
+|f curious|f wink|f confused|f normal""".replace("\n", "").split("|")
+
+
+def test_pages(browser):
+    """Four pages above, stick and STOP always below."""
+    phone = Phone(browser, False)
+    page = phone.page
+    orders = phone.run("[...document.querySelectorAll('[data-command]')].map(b => b.dataset.command)")
+    check("pages: every order has its button", sorted(orders) == sorted(ORDERS), set(orders) ^ set(ORDERS))
+    for number, title in enumerate(("Map", "Moves", "Faces", "Settings")):
+        page.tap(f"nav button:text-is('{title}')")
+        phone.wait(600)
+        shown = phone.run("[...document.querySelectorAll('section')].map(s => Math.round(s.getBoundingClientRect().left))")
+        check(f"pages: {title}", shown[number] == 0, shown)
+        check(f"pages: {title}, stick and STOP", on_screen(phone, "stop") and on_screen(phone, "joystick"))
+    phone.log()
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    phone.hold_stick()
+    check("pages: only the floor while driving", not page.is_visible("nav") and phone.log()[-1:] == ["g 0.00 1.00"])
+    phone.lift()
+    phone.wait(500)
+    check("pages: back after driving", page.is_visible("nav") and phone.log()[-1:] == ["r"])
+    left = "document.getElementById('joystick').getBoundingClientRect().left < 100"
+    check("pages: stick on the left", phone.run(left))
+    page.tap("nav button:text-is('Settings')")
+    page.tap("[data-hand='1']")
+    check("pages: stick on the right", not phone.run(left) and phone.log() == [])
+    phone.open()
+    check("pages: the phone remembers the side", not phone.run(left))
+    phone.close("pages")
+
+
+def test_what_it_does(browser):
+    """The page says what the robot is doing, whether it has heard and what is wrong."""
+    phone = Phone(browser, False)
+    page = phone.page
+    phone.run("robot.command = 'race'; socketNow().news()")
+    check("says: the move", phone.text("statusText").lower() == "ready, set, go!", phone.text("statusText"))
+    check("says: the time left", re.search(r"\d s left", phone.text("time")), phone.text("time"))
+    phone.run("robot.command = ''; socketNow().news()")
+    check("says: the move is over", phone.text("statusText") == "Connected" and not page.is_visible("#time"))
+
+    phone.run("document.querySelector(`[data-command='p wave']`).click()")
+    phone.wait(100)
+    check("says: asking", phone.text("statusText").startswith("Asking"), phone.text("statusText"))
+    phone.wait(2600)
+    check("says: it did not start", "did not start" in phone.text("statusText"), phone.text("statusText"))
+
+    phone.body = {"sensor": True, "tilt": 90}
+    phone.run("robot.stops++; socketNow().news()")
+    phone.wait(500)
+    check("says: it fell", phone.text("statusText") == "I fell" and "Put me upright" in phone.text("notice"))
+    phone.body = {"sensor": True, "tilt": 2}
+    phone.wait(2000)
+    check("says: upright again", not page.is_visible("#notice"))
+
+    phone.run("socketNow().send = () => {}")  # looks open, but nothing arrives any more
+    page.tap("#stop")
+    phone.wait(300)
+    check("says: sending STOP", "Sending STOP" in phone.text("statusText"), phone.text("statusText"))
+    phone.wait(1700)
+    check("says: STOP not confirmed", "not confirmed" in phone.text("notice"))
+    phone.run("robot.stops++; socketNow().news()")
+    phone.wait(300)
+    check("says: STOP confirmed", not page.is_visible("#notice") and "Stopped" in phone.text("statusText"))
+    phone.close("says")
+
+
+def test_keys(browser):
+    """The PIN on the keys of the page, without a keyboard that covers STOP."""
+    phone = Phone(browser, False)
+    phone.away("4826")
+    press = lambda keys: [phone.page.tap(f"#keys button:text-is('{key}')") for key in keys]
+    press("1234")
+    phone.wait(100)
+    check("keys: wrong PIN", phone.locked() and "Wrong" in phone.text("pinError"))
+    press("99")
+    phone.page.tap("#keys button:text-is('Clear')")
+    check("keys: clear", phone.page.input_value("#pinInput") == "")
+    press("4826")
+    phone.wait(100)
+    check("keys: right PIN", not phone.locked() and phone.cookie() == "pin=4826")
+    phone.close("keys")
+
+
 def test_map(browser):
     """The map next to the joystick: it follows the news, turns with a finger, never touches stick and STOP."""
     phone = Phone(browser)
@@ -497,7 +650,7 @@ def test_map(browser):
     phone.page.tap("#goHome")
     log = phone.log(all=True)
     check("map: back to the start, with the number of STOPs", log == ["p home 3"], log)
-    phone.page.tap("text=Parti da qui")
+    phone.page.tap("text=La partenza è qui")
     check("map: start from here", phone.log(all=True) == ["h"])
     phone.run("robot.place = [80, 120, -40, 0, 1, 2]; socketNow().news()")
     lost = phone.page.is_disabled("#goHome") and "Non so" in phone.text("mapText")
@@ -1095,6 +1248,8 @@ def test_signal(browser):
 
 
 def run(test, *args):
+    if not re.search(os.environ.get("ONLY", ""), test.__name__):
+        return
     try:
         test(*args)
     except Exception as e:
@@ -1114,9 +1269,13 @@ with sync_playwright() as p:
     for test in (
         test_stick,
         test_stop_both_ways,
+        test_stop_always,
         test_stopped_elsewhere,
         test_number_of_stops,
         test_stop_in_view,
+        test_pages,
+        test_what_it_does,
+        test_keys,
         test_map,
         test_page_left,
         test_reconnect,

@@ -1459,7 +1459,7 @@ void home() {
           then(s + 6300, [] { world.carried = 0; });
           say(s + 9000, "p home 1");
           say(s + 12000, "h");
-          then(s + 12100, [] { check(placeSure && !placeX && !placeY, "Start from here does not count"); });
+          then(s + 12100, [] { check(placeSure && !placeX && !placeY, "The start is here does not count"); });
         }
         if (way < 4) mustBeCut("STOP", s + (way == 3 ? 160 : 80), s + 6000);
         if (way == 6) mustBeCut("fall", s + 2200, s + 12000);
@@ -1593,7 +1593,7 @@ void home() {
     });
     run(5100);
   });
-  trial("Start from here right after a fall, before any order", [] {
+  trial("The start is here right after a fall, before any order", [] {
     hold(3000, 5000, "0 1 0");
     then(5000, [] { world.tilt = 90, world.carried = 200; });
     then(5300, [] { world.carried = 0; });
