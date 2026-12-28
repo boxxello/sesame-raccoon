@@ -4,6 +4,8 @@
 const char map_js[] PROGMEM = R"MAP(
 // Uses tr() and $() of the main page. showMap(news) is called with every line of news.
 const TILE = 40;  // cm, the tiles of the floor
+const ROUND = 28;  // corners of what is round
+const FLAG = [-9.4, 6.6];  // on the edge of the start: in the middle it would go through the robot
 const mapView = $('mapView');
 const place = { x: 0, y: 0, direction: 0, sure: true, start: '', map: '' };  // the last news
 const drawn = { x: 0, y: 0, direction: 0 };  // what is on the screen, it goes gently towards the last news
@@ -15,7 +17,8 @@ function frameMap() {
   const all = mapView.getBoundingClientRect(), free = $('pages').getBoundingClientRect();
   const driving = document.body.classList.contains('driving');
   const low = driving ? document.querySelector('nav').getBoundingClientRect().bottom : free.bottom - 76;
-  mapFrame = [free.left + free.width / 2 - all.left, (free.top + low) / 2 - all.top, free.width, Math.max(low - free.top, 60)];
+  mapFrame =
+    [free.left + free.width / 2 - all.left, (free.top + low) / 2 - all.top, free.width, Math.max(low - free.top, 60)];
   drawSoon();
 }
 
@@ -68,7 +71,8 @@ function drawMap() {
   }
   if (!mapFrame) frameMap();
   const g = mapView.getContext('2d'), css = getComputedStyle(document.documentElement);
-  const colour = name => css.getPropertyValue(name).trim(), accent = colour('--accent'), dark = colour('--mask');
+  const colour = name => css.getPropertyValue(name).trim(), accent = colour('--accent');
+  const floor = [1, 3, 5].map(i => parseInt(colour('--floor').slice(i, i + 2), 16));
   const driving = document.body.classList.contains('driving');
   g.setTransform(sharp, 0, 0, sharp, 0, 0);
   g.clearRect(0, 0, width, height);
@@ -80,7 +84,10 @@ function drawMap() {
   drawn.x += (place.x - drawn.x) * step;
   drawn.y += (place.y - drawn.y) * step;
   drawn.direction += turn * step;
-  if (far) legsPhase += .32;
+  // Backwards the legs go the other way round.
+  const ahead = (place.y - drawn.y) * Math.cos(drawn.direction * Math.PI / 180) -
+    (place.x - drawn.x) * Math.sin(drawn.direction * Math.PI / 180);
+  if (far) legsPhase += ahead < -.3 ? -.32 : .32;
 
   // All that matters inside the picture: start, robot, trail, obstacles. While a thumb drives: the robot, from near.
   const all = [[0, 0, 25], [drawn.x, drawn.y, 25], ...trail.map(p => [...p, 5]), ...obstacles];
@@ -113,8 +120,8 @@ function drawMap() {
       g.stroke();
     }
   };
-  const ring = (x, y, r, h = 0) => Array.from({ length: 16 }, (_, i) => {
-    const a = i * Math.PI / 8;
+  const ring = (x, y, r, h = 0) => Array.from({ length: ROUND }, (_, i) => {
+    const a = i * 2 * Math.PI / ROUND;
     return see(x + r * Math.cos(a), y + r * Math.sin(a), h);
   });
 
@@ -141,14 +148,17 @@ function drawMap() {
   g.globalAlpha = 1;
   g.lineJoin = g.lineCap = 'round';
   g.lineWidth = 2;
-  shape(ring(0, 0, 9), '#3fbf6f55', '#3fbf6f');
+  // On a long trip start and robot are drawn bigger than they are, or nobody would find them.
+  const grow = (at, dots) => Math.max(1, dots / (zoom * 13 / at[2]));
+  const start = grow(see(0, 0), 40), flag = FLAG.map(v => v * start);
+  shape(ring(0, 0, 11.5 * start), '#3fbf6f55', '#3fbf6f');
 
   // The things that stand up, the farthest first.
-  const things = [{ at: see(0, 0)[2], draw: drawFlag }, { at: see(drawn.x, drawn.y)[2], draw: drawRobot }];
+  const things = [{ at: see(...flag)[2], draw: drawFlag }, { at: see(drawn.x, drawn.y)[2], draw: drawRobot }];
   for (const [x, y, r] of obstacles) things.push({ at: see(x, y)[2], draw: () => {
     const base = ring(x, y, r), top = ring(x, y, r, 18);
     g.lineWidth = 1;
-    base.map((p, i) => [p, base[(i + 1) % 16], top[(i + 1) % 16], top[i]])
+    base.map((p, i) => [p, base[(i + 1) % ROUND], top[(i + 1) % ROUND], top[i]])
       .sort((a, b) => b[0][2] - a[0][2]).forEach(side => shape(side, '#6b4a4a'));
     shape(top, '#a06a64', '#c98a82');
   } });
@@ -156,49 +166,99 @@ function drawMap() {
 
   function drawFlag() {
     g.lineWidth = 2;
-    shape([see(0, 0), see(0, 0, 26)], '', '#3fbf6f');
-    const [x, y] = see(0, 0, 26), [, y2] = see(0, 0, 16);
-    shape([[x, y], [x + (y2 - y) * 1.5, (y + y2) / 2], [x, y2]], '#3fbf6f');
+    shape([see(...flag), see(...flag, 24 * start)], '', '#3fbf6f');
+    const [x, y] = see(...flag, 24 * start), [, y2] = see(...flag, 13 * start);
+    shape([[x, y], [x - (y2 - y) * 1.5, (y + y2) / 2], [x, y2]], '#3fbf6f');
   }
 
-  // The robot, never smaller than 58 dots. Legs, body, cover that gets narrower, screen in front.
+  // The robot, as wide, long and high as the real one (cm).
   function drawRobot() {
-    const here = see(drawn.x, drawn.y), big = Math.max(1, 58 / (zoom * 22 / here[2]));
-    const a = drawn.direction * Math.PI / 180;
-    // side: to its right, front: ahead of it
-    const at = (side, front, h) => see(drawn.x + (side * Math.cos(a) - front * Math.sin(a)) * big,
-                                       drawn.y + (side * Math.sin(a) + front * Math.cos(a)) * big, h * big);
-    g.globalAlpha = .22;
-    shape(Array.from({ length: 16 }, (_, i) => at(9 * Math.cos(i * Math.PI / 8), 9.5 * Math.sin(i * Math.PI / 8), 0)), '#000');
-    g.globalAlpha = place.sure ? 1 : .45;
-    shape([at(-4, 12, 0), at(0, 17, 0), at(4, 12, 0), at(0, 13.5, 0)], accent);  // where it goes, on the floor
-    const legs = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([side, front]) => {
-      const step = legsPhase + (side == front ? 0 : Math.PI), swing = 2.2 * Math.sin(step), up = Math.max(0, 2.4 * Math.cos(step));
-      return { back: at(side * 8, front * 6, 0)[2] > here[2], points: [at(side * 3, front * 4, 5), at(side * 8, front * 5.5 + swing / 2, 7.5 + up / 2),
-                                                                        at(side * 10, front * 7 + swing, up)] };
-    });
-    const drawLegs = back => {
-      g.lineWidth = Math.max(3, zoom * 2.3 * big / here[2]);
-      for (const leg of legs) if (leg.back == back) shape(leg.points, '', dark);
+    const big = grow(see(drawn.x, drawn.y), 66);
+    const a = drawn.direction * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    // side: to its right, front: ahead of it, h: from the floor
+    const at = ([side, front, h]) =>
+      see(drawn.x + (side * ca - front * sa) * big, drawn.y + (side * sa + front * ca) * big, h * big);
+    const towardsUs = points =>  // the corners of a face, counterclockwise for who looks at it from outside
+      points.reduce((sum, p, i) => {
+        const q = points[(i + 1) % points.length];
+        return sum + p[0] * q[1] - q[0] * p[1];
+      }, 0) < 0;
+    const paint = (points, tone, light = 1) => {
+      const rgb = tone.map((v, i) => Math.round(place.sure ? v * light : v * light * .4 + floor[i] * .6));
+      g.lineWidth = .7;  // closes the hair line between two faces
+      shape([...points, points[0]], `rgb(${rgb})`, `rgb(${rgb})`);
     };
-    drawLegs(true);
-    // Only the faces turned towards us: the body has no hollows.
-    const level = (wide, front, back, h) => [at(-wide, front, h), at(wide, front, h), at(wide, back, h), at(-wide, back, h)];
-    const rings = [level(3.6, 6.4, -6.4, 3.4), level(3.6, 6.4, -6.4, 9.6), level(2.5, 4.4, -5.2, 13)];
-    const seen = p => p.reduce((sum, q, i) => sum + q[0] * p[(i + 1) % 4][1] - p[(i + 1) % 4][0] * q[1], 0) < 0;
-    for (const [low, tones] of [[0, ['#c3cad2', '#a7b0ba', '#8b95a0', '#b5bdc6']], [1, ['#cfd6dd', '#b3bcc5', '#99a3ad', '#c1c8d0']]])
-      for (let i = 0; i < 4; i++) {
-        const j = (i + 1) % 4, side = [rings[low][i], rings[low][j], rings[low + 1][j], rings[low + 1][i]];
-        if (seen(side)) shape(side, tones[i]);
-        if (seen(side) && !i && !low) {
-          shape([at(-3, 6.5, 4.6), at(3, 6.5, 4.6), at(3, 6.5, 9.2), at(-3, 6.5, 9.2)], '#000');
-          for (const eye of [-1.5, 1.5])
-            shape([at(eye - .8, 6.6, 5.8), at(eye + .8, 6.6, 5.8), at(eye + .8, 6.6, 8.2), at(eye - .8, 6.6, 8.2)], '#fff');
-        }
+    // A solid without hollows: four corners below, four above, counterclockwise seen from above.
+    const solid = (below, above, tone) => {
+      for (const face of [...below.map((p, i) => [p, below[(i + 1) % 4], above[(i + 1) % 4], above[i]]), above]) {
+        const points = face.map(at);
+        if (!towardsUs(points)) continue;
+        const [u, v] = [1, 3].map(i => face[i].map((value, k) => value - face[0][k]));
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        // The light comes from above, from our left.
+        const turned = a - mapTurn, side = n[0] * Math.cos(turned) - n[1] * Math.sin(turned);
+        const away = n[0] * Math.sin(turned) + n[1] * Math.cos(turned);
+        paint(points, tone, .55 + .45 * Math.max(0, (n[2] * .8 - side * .5 - away * .33) / Math.hypot(...n)));
       }
-    shape(rings[2], '#d5dce3');
-    drawLegs(false);
+    };
+    const level = (left, right, back, front, h) =>
+      [[left, back, h], [right, back, h], [right, front, h], [left, front, h]];
+    const PLASTIC = [226, 231, 235], DARK = [62, 69, 76];
+
+    const round = Array.from({ length: ROUND }, (_, i) => i * 2 * Math.PI / ROUND);
+    g.globalAlpha = .2;
+    shape(round.map(i => at([6.4 * Math.cos(i), 6.6 * Math.sin(i), 0])), '#000');
     g.globalAlpha = 1;
+    shape([[-1.7, 8.4, 0], [0, 9.2, 0], [1.7, 8.4, 0], [0, 11.2, 0]].map(at), colour('--cap'));  // where it looks
+
+    // A leg: the thigh turns around the hip, the shin around the knee. Two legs step while the other two push.
+    const legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([right, ahead]) => {
+      const step = legsPhase + (right == ahead ? 0 : Math.PI);
+      const turn = Math.atan2(ahead, right) + .24 * Math.sin(step) * right, lift = .55 * Math.max(0, Math.cos(step));
+      const [ex, ey] = [Math.cos(turn), Math.sin(turn)], out = right * ahead;  // out: the side of the shin
+      // along the thigh from the hip, across it, from the floor
+      const spot = ([along, across, h]) =>
+        [right * 2.54 + along * ex - across * out * ey, ahead * 2.42 + along * ey + across * out * ex, h];
+      const bent = ([along, across, h]) => {
+        const [u, v] = [along - 3.7, h - 4.7], [cl, sl] = [Math.cos(lift), Math.sin(lift)];
+        return spot([3.7 + u * cl - v * sl, across, 4.7 + v * cl + u * sl]);
+      };
+      const piece = (move, below, above, tone) => {  // mirrored legs: the corners the other way round
+        const corners = box => out > 0 ? level(...box).map(move) : level(...box).map(move).reverse();
+        return () => solid(corners(below), corners(above), tone);
+      };
+      const far = ([along, across]) => at(spot([along, across, 0]))[2];
+      const shin = [
+        [far([3.7, .5]), piece(bent, [3.2, 4.3, .15, .9, 2.8], [3.2, 4.3, .15, .9, 5.3], DARK)],
+        [far([3.7, 1.1]), piece(bent, [3.35, 4.1, .85, 1.35, 0], [3.1, 4.4, .85, 1.35, 5.3], PLASTIC)],
+        [0, piece(bent, [3.1, 4.4, .1, 1.35, 5.3], [3.2, 4.3, .2, 1.25, 5.9], PLASTIC)],  // the knee, on top
+      ].sort((p, q) => q[0] - p[0]).map(p => p[1]);
+      const knee = piece(spot, [2.3, 3.4, -.75, .05, 4.1], [2.2, 3.1, -.75, .05, 6.4], PLASTIC);
+      return {
+        far: far([3.7, .7]),
+        low: () => (far([2.8, -.4]) > far([3.7, .7]) ? [knee, ...shin] : [...shin, knee]).forEach(draw => draw()),
+        thigh: piece(spot, [-.7, 3.1, -.75, .75, 6.3], [-.7, 3.1, -.75, .75, 7.1], PLASTIC),
+      };
+    }).sort((p, q) => q.far - p.far);
+
+    // From the farthest to the nearest: two legs, frame with the motors, cover, the other two legs.
+    legs.slice(0, 2).forEach(leg => leg.low());
+    solid(level(-2.7, 2.7, -3.7, 3.6, 3.1), level(-3.4, 3.4, -4, 3.9, 5.5), DARK);
+    legs.slice(0, 2).forEach(leg => leg.thigh());
+    const waist = level(-1.9, 1.9, -4, 3.9, 8), top = level(-1.5, 1.5, -3.2, 3, 10.4);
+    solid(level(-1.9, 1.9, -4, 3.9, 5.5), waist, PLASTIC);
+    solid(waist, top, PLASTIC);
+    // The screen, on the slope in front: across and up go from 0 to 1.
+    const screen = (left, right, low, high) => [[right, low], [left, low], [left, high], [right, high]].map(([u, v]) =>
+      at([(2 * u - 1) * (1.9 - .4 * v), 3.92 - .9 * v, 8 + 2.4 * v]));
+    if (towardsUs(screen(0, 1, 0, 1))) {
+      paint(screen(.1, .9, .08, .88), [16, 19, 22]);
+      for (const eye of [.2, .56]) paint(screen(eye, eye + .24, .26, .7), [255, 255, 255]);
+    }
+    for (const ear of [-1.6, .5])
+      solid(level(ear, ear + 1.1, 1.6, 3.2, 9.9), level(ear, ear + 1.1, 1.8, 3, 11.1), PLASTIC);
+    legs.slice(2).forEach(leg => leg.thigh());
+    legs.slice(2).forEach(leg => leg.low());
   }
 
   if (far || settling) drawSoon();

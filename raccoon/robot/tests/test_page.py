@@ -602,7 +602,7 @@ def test_map(browser):
       const v = document.getElementById('mapView'), d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data;
       const count = (r, g, b) => { let n = 0; for (let i = 0; i < d.length; i += 4)
         n += Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 12 && d[i + 3] > 200; return n };
-      return { robot: count(0xd5, 0xdc, 0xe3), flag: count(0x3f, 0xbf, 0x6f), box: count(0xa0, 0x6a, 0x64) };
+      return { robot: count(206, 210, 214), flag: count(0x3f, 0xbf, 0x6f), box: count(0xa0, 0x6a, 0x64) };
     })()"""
     phone.wait(300)
     seen = phone.run(colours)
@@ -674,6 +674,28 @@ def test_map(browser):
     phone.run("robot.place = []; socketNow().news()")
     phone.wait(100)
     phone.close("without the map")
+
+
+def test_robot_drawing(browser):
+    """The robot on the map is a solid thing: its eyes are seen from the front, never through its back."""
+    phone = Phone(browser, False)
+    white = """(() => {
+      const all = mapView.getContext('2d').getImageData(0, 0, mapView.width, mapView.height).data;
+      let sum = 0;
+      for (let i = 0; i < all.length; i += 4) sum += [0, 1, 2, 3].every(k => all[i + k] == 255);
+      return sum;
+    })()"""
+    seen = {}
+    for direction in range(-180, 180, 30):
+        phone.run(f"robot.place = [0, 0, {direction}, 1, 1, 1]; socketNow().news()")
+        phone.run(f"drawn.direction = {direction}; drawSoon()")
+        phone.wait(150)
+        # How much it looks at us: 1 straight, 0 from the side, -1 it shows its back.
+        towards = phone.run(f"-Math.cos({direction} * Math.PI / 180 - mapTurn)")
+        seen[round(towards, 2)] = phone.run(white)
+    check("drawing: eyes from the front", all(n > 8 for t, n in seen.items() if t > 0.5), seen)
+    check("drawing: no eyes through the back", all(n == 0 for t, n in seen.items() if t < -0.2), seen)
+    phone.close("drawing")
 
 
 def test_page_left(browser):
@@ -1277,6 +1299,7 @@ with sync_playwright() as p:
         test_what_it_does,
         test_keys,
         test_map,
+        test_robot_drawing,
         test_page_left,
         test_reconnect,
         test_low_power,
