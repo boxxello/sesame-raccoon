@@ -1,0 +1,1136 @@
+#!/usr/bin/env python3
+"""The phone page (inside drive.h) and the advanced one (captive-portal.h) in a real browser with a
+fake robot. Nothing is sent to a real one.
+
+Usage: test_page.py [main|advanced] [drive.h]      without main or advanced: both pages
+Needs playwright and Google Chrome.
+"""
+
+import os
+import re
+import sys
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGES = [a for a in sys.argv[1:] if a in ("main", "advanced")] or ["main", "advanced"]
+SOURCE = next(
+    (a for a in sys.argv[1:] if a not in PAGES), os.path.join(HERE, "../sesame-s3zero/drive.h")
+)
+HTML = re.search(r'R"HTML\((.*?)\)HTML"', open(SOURCE).read(), re.S).group(1)
+MAP_SOURCE = os.path.join(os.path.dirname(SOURCE), "map-page.h")
+MAP_JS = re.search(r'R"MAP\((.*?)\)MAP"', open(MAP_SOURCE).read(), re.S).group(1)
+ADVANCED = os.path.join(os.path.dirname(SOURCE), "captive-portal.h")
+ADVANCED_HTML = re.search(r"rawliteral\((.*)\)rawliteral", open(ADVANCED).read(), re.S).group(1)
+MAIN_PASSWORD = "main password, " + "x" * 48 + " "  # 64 characters, the longest the robot stores
+
+# Same rules as onDriveMessage() in drive.h. LOG = messages received by the robot.
+FAKE_ROBOT = """<script>
+const LOG = [], sockets = [];
+const robot = {
+  command: '', dbm: -55, gait: 1, light: 2, percent: 80, volts: '0.0', lowPower: 0, theme: 0, language: %d,
+  blocked: false,  // somebody else pressed STOP while this phone was driving
+  stops: 0,
+  place: [0, 0, 0, 1, 1, 1],  // x, y, direction, sure, number of the start, number of the map
+  pin: localStorage.pin || '', away: localStorage.away == '1', errors: 0, canSave: true, every: +localStorage.every || 1000,
+};
+window.WebSocket = class {
+  constructor() {
+    this.readyState = 0;
+    this.bufferedAmount = 0;
+    this.verified = false;
+    sockets.push(this);
+    setTimeout(() => {
+      this.readyState = 1;
+      this.onopen();
+      if (this.locked()) this.answer('#1');
+      this.status();
+    }, 20);
+  }
+  locked() { return robot.pin.length == 4 && robot.away && !this.verified }
+  answer(data) { if (this.readyState == 1) this.onmessage({ data }) }
+  news() {
+    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place } = robot;
+    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place]
+      .join('|'));
+  }
+  status() {
+    if (this.readyState != 1) return;
+    this.news();
+    setTimeout(() => this.status(), robot.every);
+  }
+  send(message) {
+    LOG.push(message);
+    if (message[0] == 'n') {
+      const key = message.slice(2), right = key == robot.pin || key == '%s';
+      this.verified = robot.errors < 5 && right;
+      if (!right) robot.errors++;
+      return this.answer(!this.locked() ? '#0' : robot.errors >= 5 ? '#3' : '#2');
+    }
+    if (this.locked() && message[0] != 's') return this.answer('#1');
+    if ('rs'.includes(message[0])) robot.command = '', robot.blocked = false;
+    if (message[0] == 's') robot.stops++, this.news();
+    const [, x, y, stops] = message.split(' ');
+    if (message[0] == 'g' && !robot.blocked && (stops || robot.stops) == robot.stops)
+      robot.command = x == 0 && y == 0 ? '' : 'drive';
+    if (message[0] == 'w') {
+      if (robot.canSave) robot.pin = localStorage.pin = message == 'w -' ? '' : message.slice(2);
+      this.verified = robot.canSave;
+      this.answer(robot.canSave ? '#4' : '#5');
+    }
+    if (message[0] == 'i') robot.language = +message[2];
+    if (message[0] == 't') robot.theme = +message[2];
+    if (message[0] == 'l') robot.light = +message[2];
+    if (message[0] == 'm') robot.gait = +message[2];
+  }
+  close() {
+    this.readyState = 3;
+    setTimeout(() => this.onclose(), 0);
+  }
+};
+const socketNow = () => sockets[sockets.length - 1];
+</script>"""
+
+failures = []
+
+
+def check(name, good, detail=""):
+    print("ok   " if good else "WRONG", name, "" if good else detail)
+    if not good:
+        failures.append(name)
+
+
+class Phone:
+    """One phone with the page open."""
+
+    def __init__(self, browser, italian=True, width=375, height=740):
+        self.errors = []
+        self.requests = []
+        self.context = browser.new_context(
+            viewport={"width": width, "height": height},
+            is_mobile=True,
+            has_touch=True,
+            locale="it-IT" if italian else "en-US",
+        )
+        self.context.set_default_timeout(3000)
+        self.page = self.context.new_page()
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.touch = self.context.new_cdp_session(self.page)
+        self.map = {"obstacles": [], "trail": [[0, 0]]}  # the answer of /map
+        self.map_js = MAP_JS  # None: the script does not arrive
+        self.html = HTML.replace(
+            "<script>", FAKE_ROBOT % (0 if italian else 1, MAIN_PASSWORD) + "<script>", 1
+        )
+        self.page.route("**/*", self.serve)
+        self.open()
+
+    def serve(self, route):
+        url = route.request.url.replace("http://robot.test", "")
+        self.requests.append(url)
+        if url == "/map.js" and self.map_js is None:
+            route.abort()
+        elif url == "/map.js":
+            route.fulfill(body=self.map_js, content_type="text/javascript; charset=utf-8")
+        elif url == "/map":
+            route.fulfill(json=self.map)
+        else:
+            route.fulfill(body=self.html, content_type="text/html; charset=utf-8")
+
+    def open(self):
+        self.page.goto("http://robot.test/")
+        self.wait(100)
+
+    def wait(self, ms):
+        self.page.wait_for_timeout(ms)
+
+    def run(self, script):
+        return self.page.evaluate(script)
+
+    def log(self, all=False):
+        """The messages since the last call; without the number of STOPs, or of the STOP, at their end."""
+        log = self.run("LOG.splice(0)")
+        return log if all else [re.sub(r"^(g .* .*|p \w+|z|s) .*", r"\1", m) for m in log]
+
+    def text(self, id):
+        return self.page.inner_text("#" + id)
+
+    def locked(self):
+        return self.page.is_visible("#pinScreen")
+
+    def cookie(self):
+        return self.run("document.cookie")
+
+    def away(self, pin="", cookie=""):
+        """Opens the page again as on the robot's own network."""
+        self.context.clear_cookies()
+        self.run(f"localStorage.away = '1'; localStorage.pin = '{pin}'")
+        if cookie:
+            self.run(f"document.cookie = 'pin={cookie};path=/'")
+        self.open()
+
+    def finger(self, kind, id, x=0.5, y=0.5, number=0):
+        """One finger on an element, x and y from 0 to 1."""
+        box = self.page.locator("#" + id).bounding_box()
+        point = {"x": box["x"] + box["width"] * x, "y": box["y"] + box["height"] * y, "id": number}
+        self.touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [point]})
+
+    def hold_stick(self):
+        """Finger on the stick, all the way forward."""
+        self.finger("touchStart", "joystick", 0.5, 0.05)
+        self.wait(300)
+
+    def lift(self):
+        self.touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        self.wait(300)
+
+    def close(self, name):
+        check(name + ": no page errors", not self.errors, self.errors)
+        self.context.close()
+
+
+def on_screen(phone, id):
+    """Whether the element is all inside the screen, with nothing on top of it."""
+    return phone.run(f"""(() => {{
+      const e = document.getElementById('{id}');
+      if (!e) return false;
+      const b = e.getBoundingClientRect();
+      const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return b.width > 0 && b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && top === e;
+    }})()""")
+
+
+# Texts of the top line that are wider than their place, or that touch the next one.
+OVERLAP = """(() => {
+  const boxes = ['statusText', 'battery', 'signal'].map(id => {
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById(id));
+    return range.getBoundingClientRect();
+  }).filter(b => b.width);
+  return boxes.some((b, i) => i && boxes[i - 1].right > b.left);
+})()"""
+
+
+def test_layout(browser, italian, width):
+    name = f"{'Italian' if italian else 'English'} {width} px"
+    phone = Phone(browser, italian, width, 568 if width == 320 else 740)
+    places = """JSON.stringify(['joystick', 'stop', 'newPin', 'savePin'].map(id => {
+      const b = document.getElementById(id).getBoundingClientRect();
+      return [b.left, b.top + scrollY, b.width, b.height].map(Math.round);
+    }))"""
+    first = phone.run(places)
+    jumps = []
+
+    def look(what):
+        if phone.run(places) != first:
+            jumps.append(what)
+        if phone.run("document.documentElement.scrollWidth > innerWidth"):
+            jumps.append(what + " (too wide)")
+
+        if phone.run(OVERLAP):
+            jumps.append(what + " (texts on top of each other)")
+
+    states = [f"robot.command = '{c}'" for c in "drive race square box stretch bow level".split()]
+    states += ["robot.command = ''; robot.lowPower = 1", "robot.lowPower = 0; robot.percent = 5"]
+    states += ["robot.percent = 100; robot.dbm = -65", "robot.dbm = -80", "robot.dbm = 0"]
+    states += ["robot.volts = '7.9'", "robot.percent = -1", "robot.pin = '4826'", "robot.pin = ''"]
+    states += ["robot.theme = 1", "robot.theme = 0"]
+    for state in states:
+        phone.run(state + "; socketNow().status()")
+        look(state)
+    phone.run("robot.canSave = false")
+    phone.page.fill("#newPin", "4826")
+    phone.page.click("#savePin")
+    phone.run("scrollTo(0, 0)")  # down there STOP does not scroll away with the page
+    look("PIN not saved")
+    phone.run("socketNow().close()")
+    phone.wait(50)
+    look("not connected")
+    check(name + ": nothing jumps", not jumps, jumps)
+    cut = "[...document.querySelectorAll('button')].filter(e => e.scrollWidth > e.clientWidth + 1).length"
+    check(name + ": every text fits in its button", phone.run(cut) == 0)
+    if italian:
+        same = """[...document.querySelectorAll('button,h2,a,p,#joystick b')].map(e => e.textContent)
+          .filter(text => text && document.body.innerHTML.includes(text) && ITALIAN[text]
+                          && ITALIAN[text] != text)"""
+        check(name + ": all in Italian", phone.run(same) == [], phone.run(same))
+
+    phone.away("4826")
+    check(name + ": asks for the PIN", phone.locked())
+    check(name + ": STOP on the PIN screen", on_screen(phone, "pinStop"))
+    # With the keyboard open about half of the screen is left.
+    phone.page.set_viewport_size({"width": width, "height": 320})
+    check(name + ": STOP next to the keyboard", on_screen(phone, "pinStop"))
+    check(name + ": the PIN field next to the keyboard", on_screen(phone, "pinInput"))
+    phone.close(name)
+
+
+def test_stick(browser):
+    phone = Phone(browser)
+    phone.hold_stick()
+    log = phone.log()
+    check("stick: forward", len(log) > 1 and set(log) == {"g 0.00 1.00"}, log)
+    phone.lift()
+    check("finger lifted: gentle end, never the emergency STOP", phone.log()[-1:] == ["r"])
+    phone.wait(300)
+    check("finger lifted: then silence", phone.log() == [])
+    phone.finger("touchStart", "joystick")
+    phone.wait(300)
+    log = phone.log()
+    check("finger in the centre: stands, no STOP", log and set(log) == {"g 0.00 0.00"}, log)
+    phone.lift()
+    phone.log()
+
+    phone.hold_stick()
+    phone.log()
+    phone.finger("touchStart", "stop", number=1)
+    phone.finger("touchEnd", "stop", number=1)
+    phone.finger("touchMove", "joystick", 0.6, 0.1)
+    phone.wait(400)
+    log = phone.log()
+    after = log[log.index("s") :] if "s" in log else None
+    check("STOP with a second finger", after is not None, log)
+    check("STOP: nothing after it, the first finger is still down", after and set(after) == {"s"})
+    phone.lift()
+    check("STOP: nothing when the first finger is lifted", not set(phone.log()) - {"s"})
+    phone.page.tap("#stop")
+    check("STOP alone", set(phone.log()) == {"s"})
+    box = phone.page.locator("#joystick").bounding_box()
+    phone.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 20)
+    for button, moves in {"left": True, "right": False}.items():
+        phone.log()
+        phone.page.mouse.down(button=button)
+        phone.wait(300)
+        log = phone.log()
+        check(f"{button} mouse button on the stick", bool(log) == moves, log)
+        phone.page.mouse.up(button=button)
+    phone.close("stick")
+
+
+def test_stop_both_ways(browser):
+    """Each STOP leaves once on the WebSocket and once over HTTP, with the same number."""
+    phone = Phone(browser)
+
+    def stops(press):
+        phone.log()
+        phone.requests.clear()
+        press()
+        phone.wait(100)
+        return phone.log(all=True), [r.split("stop=")[1] for r in phone.requests if "stop=" in r]
+
+    numbers = set()
+    for name, press in {
+        "touch": lambda: phone.page.tap("#stop"),
+        "mouse": lambda: phone.page.click("#stop"),
+        "keyboard": lambda: phone.page.press("#stop", "Enter"),
+    }.items():
+        sent, asked = stops(press)
+        good = len(sent) == len(asked) == 1 and sent == ["s " + asked[0]] and asked[0].isdigit()
+        check(f"STOP, {name}: once on both ways, same number", good, (sent, asked))
+        numbers |= set(asked)
+    check("STOP: every time another number", len(numbers) == 3, numbers)
+    # The network is so slow that the WebSocket is full, or it looks open but the robot is not there any more.
+    phone.run("socketNow().bufferedAmount = 500")
+    sent, asked = stops(lambda: phone.page.tap("#stop"))
+    check(
+        "STOP on a WebSocket that is stuck: both ways", len(sent) == len(asked) == 1, (sent, asked)
+    )
+    phone.close("STOP on both ways")
+
+
+def test_stopped_elsewhere(browser):
+    """STOP from another phone, or a fall: the page lets the stick go, only a new touch counts."""
+    phone = Phone(browser)
+    phone.finger("touchStart", "joystick")
+    phone.wait(2500)
+    phone.finger("touchMove", "joystick", 0.5, 0.05)
+    phone.wait(1000)
+    log = phone.log()
+    check("finger still in the centre, then pushed: walks", log[-1:] == ["g 0.00 1.00"], log[-3:])
+    phone.wait(1500)
+    check("held for a while: goes on walking", phone.log()[-1:] == ["g 0.00 1.00"])
+    phone.run("robot.command = ''; robot.blocked = true; socketNow().status()")
+    log = phone.log()
+    check("stopped by somebody else: lets the stick go", log[-1:] == ["r"], log[-3:])
+    phone.finger("touchMove", "joystick", 0.6, 0.1)
+    phone.wait(1500)
+    log = phone.log()
+    check("stopped by somebody else: then silence", log == [], log)
+    phone.lift()
+    phone.hold_stick()
+    check("a new touch: walks again", "g 0.00 1.00" in phone.log())
+    # A STOP in the first moments of a touch: noticed with the news after that.
+    phone.lift()
+    phone.hold_stick()
+    phone.run("robot.command = ''; robot.blocked = true; socketNow().status()")
+    phone.wait(2300)
+    phone.log()
+    phone.wait(400)
+    log = phone.log()
+    check("stopped right after the touch: lets the stick go", log == [], log)
+    phone.close("stopped elsewhere")
+
+
+def test_number_of_stops(browser):
+    """The stick carries the number of STOPs known when the finger went down: the robot ignores an old one."""
+    phone = Phone(browser)
+    phone.hold_stick()
+    phone.run("robot.stops = 7; socketNow().status()")
+    phone.wait(300)
+    log = phone.log(all=True)
+    check("a held finger keeps the number of its touch", set(log) == {"g 0.00 1.00 0"}, log)
+    phone.lift()
+    phone.hold_stick()
+    log = phone.log(all=True)
+    check("a new touch has the new number", log[-1:] == ["g 0.00 1.00 7"], log)
+    phone.lift()
+    phone.log()
+
+    def press_all():
+        for command in ("p up", "p dance", "z", "f happy"):
+            phone.page.tap(f"[data-command='{command}']")
+        return phone.log(all=True)
+
+    log = press_all()
+    check(
+        "the moves have it too, the faces do not",
+        log == ["p up 7", "p dance 7", "z 7", "f happy"],
+        log,
+    )
+    phone.page.tap("#stop")
+    phone.log()
+    log = press_all()
+    check(
+        "after a STOP the moves have the new number", log[:3] == ["p up 8", "p dance 8", "z 8"], log
+    )
+    # a new connection, no news yet
+    phone.run("WebSocket.prototype.status = () => {}; socketNow().close()")
+    phone.wait(900)
+    phone.hold_stick()
+    phone.lift()
+    log = phone.log(all=True)
+    check("no news from this connection yet: the stick does nothing", log == [], log)
+    log = press_all()
+    check("no news from this connection yet: no moves", log == ["f happy"], log)
+    phone.close("number of stops")
+
+
+def test_stop_in_view(browser):
+    """STOP is on the screen wherever the page has been scrolled, also with the phone on its side."""
+    sizes = ((390, 664), (375, 548), (360, 640), (320, 454), (750, 342), (844, 390), (568, 232))
+    for width, height in sizes:
+        name = f"STOP on the screen, {width}x{height}: "
+        phone = Phone(browser, False, width, height)
+        check(name + "just opened", on_screen(phone, "stop"))
+        stick = """(() => {
+          const s = document.getElementById('stop').getBoundingClientRect();
+          const j = document.getElementById('joystick').getBoundingClientRect();
+          const wide = Math.min(s.right, j.right) - Math.max(s.left, j.left);
+          const high = Math.min(s.bottom, j.bottom) - Math.max(s.top, j.top);
+          return wide > 0 && high > 0 ? Math.round(high / j.height * 100) : 0;
+        })()"""
+        covered = phone.run(stick)
+        check(name + "does not cover the stick", covered == 0, f"{covered}% of it")
+        for command in ("p race", "p dance", "p crab", "f normal"):
+            button = f"[data-command='{command}']"
+            phone.run(f"document.querySelector(`{button}`).scrollIntoView({{ block: 'center' }})")
+            phone.page.tap(button)
+            check(name + "after " + command, on_screen(phone, "stop") and command in phone.log())
+        phone.run("scrollTo(0, document.body.scrollHeight + 9999)")
+        check(name + "at the end of the page", on_screen(phone, "stop"))
+        phone.page.tap("#stop")
+        check(name + "works from there", "s" in phone.log())
+        phone.close(name)
+
+
+def test_map(browser):
+    """The map next to the joystick: it follows the news, turns with a finger, never touches stick and STOP."""
+    phone = Phone(browser)
+    picture = "document.getElementById('mapView').toDataURL()"
+    colours = """(() => {  // how many dots of the canvas have this colour, within a few steps
+      const v = document.getElementById('mapView'), d = v.getContext('2d').getImageData(0, 0, v.width, v.height).data;
+      const count = (r, g, b) => { let n = 0; for (let i = 0; i < d.length; i += 4)
+        n += Math.abs(d[i] - r) + Math.abs(d[i + 1] - g) + Math.abs(d[i + 2] - b) < 12 && d[i + 3] > 200; return n };
+      return { robot: count(0xd5, 0xdc, 0xe3), flag: count(0x3f, 0xbf, 0x6f), box: count(0xa0, 0x6a, 0x64) };
+    })()"""
+    phone.wait(300)
+    seen = phone.run(colours)
+    check("map: robot and start", seen["robot"] > 5 and seen["flag"] > 5 and not seen["box"], seen)
+    check("map: no distance yet", "0,0 m" in phone.text("mapText"), phone.text("mapText"))
+    phone.map = {"obstacles": [[60, 40, 15]], "trail": [[0, 0], [10, 40], [30, 90]]}
+    before = phone.run(picture)
+    phone.run("robot.place = [80, 120, -40, 1, 1, 2]; socketNow().news()")
+    phone.wait(1500)
+    seen = phone.run(colours)
+    check("map: an obstacle put by the PC", seen["box"] > 5, seen)
+    check("map: the robot moves", phone.run(picture) != before and "1,4 m" in phone.text("mapText"))
+    still = phone.run(picture)
+    phone.wait(300)
+    check("map: then it stands still", phone.run(picture) == still)
+    asked = phone.requests.count("/map")
+    phone.run("socketNow().news(); socketNow().news()")
+    phone.wait(100)
+    check("map: asked again only when it changes", phone.requests.count("/map") == asked, asked)
+    phone.log()
+
+    # A finger turns it, also while another one holds the stick; STOP and stick go on as always.
+    phone.finger("touchStart", "mapView", 0.3, 0.5)
+    for x in (0.4, 0.5, 0.6):
+        phone.finger("touchMove", "mapView", x, 0.5)
+    phone.lift()
+    check("map: a finger turns it", phone.run(picture) != still)
+    check("map: turning it sends nothing", phone.log() == [])
+    turned = phone.run("mapTurn")
+    phone.hold_stick()
+    box = phone.page.locator("#mapView").bounding_box()
+    stick = phone.page.locator("#joystick").bounding_box()
+    held = {"x": stick["x"] + stick["width"] / 2, "y": stick["y"] + stick["height"] * 0.05, "id": 0}
+    for kind, x in (("touchStart", 0.3), ("touchMove", 0.4), ("touchMove", 0.6)):
+        second = {"x": box["x"] + box["width"] * x, "y": box["y"] + 60, "id": 1}
+        phone.touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [held, second]})
+    phone.wait(400)
+    log = phone.log()
+    check("map: turned while the stick is held", phone.run("mapTurn") != turned)
+    check("map: the stick goes on meanwhile", set(log) == {"g 0.00 1.00"}, log)
+    phone.lift()
+    check("map: the stick is let go as always", phone.log()[-1:] == ["r"])
+
+    phone.run("robot.stops = 3; socketNow().news()")
+    phone.page.tap("#goHome")
+    log = phone.log(all=True)
+    check("map: back to the start, with the number of STOPs", log == ["p home 3"], log)
+    phone.page.tap("text=Parti da qui")
+    check("map: start from here", phone.log(all=True) == ["h"])
+    phone.run("robot.place = [80, 120, -40, 0, 1, 2]; socketNow().news()")
+    lost = phone.page.is_disabled("#goHome") and "Non so" in phone.text("mapText")
+    check("map: lost after a fall, no way back until a new start", lost, phone.text("mapText"))
+    phone.run("robot.place = [0, 0, 0, 1, 2, 3]; socketNow().news()")
+    phone.wait(100)
+    check("map: a new start", phone.page.is_enabled("#goHome") and "0,0 m" in phone.text("mapText"))
+    phone.close("map")
+
+    # The script of the map does not arrive, or the robot program has no map: all the rest works.
+    phone = Phone(browser)
+    phone.map_js = None
+    phone.open()
+    phone.hold_stick()
+    phone.lift()
+    phone.page.tap("#stop")
+    log = phone.log()
+    check("without the map: stick and STOP work", "g 0.00 1.00" in log and "s" in log, log)
+    phone.map_js = MAP_JS
+    phone.open()
+    phone.run("robot.place = []; socketNow().news()")
+    phone.wait(100)
+    phone.close("without the map")
+
+
+def test_page_left(browser):
+    """Page hidden, closed or without focus: STOP if a finger is on the stick, otherwise nothing."""
+    hide = """Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange')); delete document.hidden"""
+    events = {
+        "hidden": hide,
+        "closed": "window.dispatchEvent(new Event('pagehide'))",
+        "without focus": "window.dispatchEvent(new Event('blur'))",
+    }
+    for name, event in events.items():
+        phone = Phone(browser)
+        phone.run(event)
+        check(f"page {name}, no finger: nothing", phone.log() == [])
+        phone.hold_stick()
+        phone.run("LOG.length = 0; " + event)
+        phone.wait(400)
+        log = phone.log()
+        check(f"page {name}, finger on the stick: STOP", set(log) == {"s"}, log)
+        phone.lift()
+        phone.close("page " + name)
+
+
+def test_reconnect(browser):
+    phone = Phone(browser)
+    phone.hold_stick()
+    phone.run("LOG.length = 0; socketNow().close()")
+    phone.wait(1200)
+    phone.finger("touchMove", "joystick", 0.6, 0.1)
+    phone.wait(400)
+    log = phone.log()
+    check("connection back, finger never lifted: does not walk", log == [], log)
+    phone.lift()
+    phone.hold_stick()
+    check("a new touch: walks", "g 0.00 1.00" in phone.log())
+    phone.lift()
+    phone.log()
+
+    phone.run("socketNow().close()")
+    phone.wait(100)
+    phone.hold_stick()
+    phone.wait(1000)
+    log = phone.log()
+    check("finger down while not connected: does not walk later", log == [], log)
+    phone.lift()
+    phone.run("socketNow().close()")
+    phone.wait(50)
+    phone.requests.clear()
+    phone.page.tap("#stop")
+    phone.wait(100)
+    check(
+        "STOP while not connected: over HTTP",
+        any("/cmd?stop=" in r for r in phone.requests),
+        phone.requests,
+    )
+    phone.close("reconnect")
+
+
+def test_low_power(browser):
+    """In low power the news comes every 5 s: the first touch must not look like a lost robot."""
+    phone = Phone(browser)
+    phone.run("localStorage.every = 5000")
+    phone.page.clock.install(time=0)
+    phone.open()
+    phone.page.clock.pause_at(1)  # seconds
+    # The last news is now more than 4 s old, the next one is not here yet.
+    phone.page.clock.run_for(3700)
+    phone.log()
+    phone.finger("touchStart", "joystick", 0.5, 0.05)
+    phone.page.clock.run_for(1500)
+    check("low power: the first touch does not disconnect", phone.run("sockets.length") == 1)
+    check("low power: the first touch walks", "g 0.00 1.00" in phone.log())
+    phone.run("robot.every = 1e9")  # the robot has gone
+    phone.page.clock.run_for(9000)
+    check("robot silent while driving: connects again", phone.run("sockets.length") > 1)
+    phone.close("low power")
+
+
+def test_pin(browser, italian):
+    name = "PIN, " + ("Italian: " if italian else "English: ")
+    phone = Phone(browser, italian)
+    page = phone.page
+
+    def save(pin):
+        page.fill("#newPin", pin)
+        page.click("#savePin")
+        phone.wait(50)
+
+    remove, failed = ("Togli il PIN", "Non salvato") if italian else ("Remove PIN", "Not saved")
+    phone.run("robot.canSave = false")
+    save("4826")
+    check(name + "robot cannot store it: no cookie", phone.cookie() == "", phone.cookie())
+    check(name + "robot cannot store it: the page says so", phone.text("savePin") == failed)
+    phone.run("robot.canSave = true; socketNow().bufferedAmount = 500")
+    save("4826")
+    check(name + "not sent: no cookie", phone.cookie() == "" and phone.text("savePin") == failed)
+    phone.run("socketNow().bufferedAmount = 0")
+    save("4826")
+    check(name + "stored: cookie", phone.cookie() == "pin=4826", phone.cookie())
+    check(name + "stored: the page says so", phone.text("savePin") == remove)
+    save("")
+    check(name + "removed", phone.run("robot.pin") == "" and phone.cookie() == "")
+
+    phone.run("socketNow().send = message => LOG.push(message); 0")  # the robot is slow to answer
+    phone.log()
+    save("1234")
+    save("5678")
+    log = phone.log()
+    phone.run("onPinReply('4')")
+    check(name + "the second one waits for the answer", log == ["w 1234"], log)
+    check(name + "the answer is for the first one", phone.cookie() == "pin=1234", phone.cookie())
+
+    phone.away("4826", "4826")
+    check(name + "this phone remembers it", not phone.locked() and "n 4826" in phone.log())
+    phone.away("4826", "48261")
+    check(name + "a longer cookie is not the PIN", phone.locked() and "n 4826" not in phone.log())
+    page.tap("#pinStop") if page.query_selector("#pinStop") else None
+    check(name + "STOP works from the PIN screen", "s" in phone.log() and phone.locked())
+    page.fill("#pinInput", "1111")
+    page.click("#pinEnter")
+    wrong = "Sbagliato, riprova" if italian else "Wrong, try again"
+    check(name + "wrong", phone.locked() and phone.text("pinError") == wrong)
+    page.click("#pinForgot")
+    page.fill("#pinInput", "")
+    page.locator("#pinInput").press_sequentially(MAIN_PASSWORD)
+    page.click("#pinEnter")
+    phone.wait(50)
+    check(name + "a main password of 64 characters opens", not phone.locked(), phone.log())
+    check(name + "the main password is not kept", "main" not in phone.cookie())
+
+    phone.away("4826")
+    phone.run("robot.away = false; socketNow().close()")
+    phone.wait(1000)
+    check(name + "back on the home Wi-Fi: the PIN screen closes", not phone.locked())
+    phone.away("4826")
+    page.fill("#pinInput", "48")
+    phone.run("socketNow().close()")
+    phone.wait(1000)
+    typed = page.input_value("#pinInput")
+    check(name + "reconnected while typing: still there", phone.locked() and typed == "48")
+    phone.close(name + "end")
+
+
+# The robot as the advanced page meets it. LOG: what is sent.
+FAKE_WEB = """<script>
+const LOG = [], sockets = [];
+const web = { status: 200, text: 'OK', slow: 0, stops: 7, news: true, waiting: 0, together: 0 };
+window.fetch = (url, options) => {
+  LOG.push(url + (options && options.keepalive ? ' keepalive' : ''));
+  const answer = url == '/api/wifi/status' ? '{"connected":false}' : url == '/getSettings' ? '{"frameDelay":100}' : web.text;
+  web.together = Math.max(web.together, ++web.waiting);
+  return new Promise(resolve => setTimeout(() => {
+    web.waiting--;
+    resolve(new Response(answer, { status: web.status }));
+  }, url.includes('motor=') ? web.slow : 0));
+};
+window.WebSocket = class {
+  constructor() {
+    this.readyState = 0;
+    this.bufferedAmount = 0;
+    sockets.push(this);
+    setTimeout(() => {
+      this.readyState = 1;
+      this.onopen();
+      this.news();
+    });
+    setInterval(() => this.news(), 1000);
+  }
+  news() {
+    if (this.readyState == 1 && web.news) this.onmessage({ data: '|-55|1|2|-1|0.00|0|0|1|0|' + web.stops });
+  }
+  send(message) {
+    LOG.push('socket ' + message);
+    if (message[0] == 's') {
+      web.stops++;
+      this.news();
+    }
+  }
+  close() {
+    this.readyState = 3;
+    setTimeout(() => this.onclose());
+  }
+};
+</script>"""
+STOP = {"socket s N", "/cmd?stop=N keepalive"}
+
+
+class AdvancedPage(Phone):
+    def serve(self, route):
+        body = ADVANCED_HTML.replace("<script>", FAKE_WEB + "<script>", 1)
+        route.fulfill(body=body, content_type="text/html; charset=utf-8")
+
+    def arrow(self, kind, name="\u25b2"):
+        box = self.page.locator(f"button:text-is('{name}')").bounding_box()
+        point = {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+        points = [point] if kind == "touchStart" else []
+        self.touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    def log(self):
+        """What was sent since the last call. The number of a STOP must be the same on both ways."""
+        self.wait(100)
+        log = self.run("LOG.splice(0)")
+        numbers = [re.sub(r"\D", "", m) for m in log if re.search(r"stop=|socket s ", m)]
+        if numbers[::2] != numbers[1::2] or not all(numbers):
+            check("STOP: the same number on both ways", False, log)
+        return [re.sub(r"(stop=|socket s )\d+", r"\1N", m) for m in log]
+
+
+def ends_released(log, message="socket a 0 1 7"):
+    return log[-1:] == ["socket r"] and set(log[:-1]) <= {message}
+
+
+def test_advanced_arrows(browser):
+    """An arrow must never leave the robot walking with no finger on it."""
+    page = AdvancedPage(browser)
+    for name, way in {"\u25b2": "0 1", "\u25bc": "0 -1", "\u25c0": "-1 0", "\u25b6": "1 0"}.items():
+        page.arrow("touchStart", name)
+        page.wait(400)
+        log = page.log()
+        good = len(log) > 3 and set(log) == {f"socket a {way} 7"}
+        check(f"arrow {way}: sent again and again", good, log)
+        page.arrow("touchEnd", name)
+        log = page.log()
+        check(f"arrow {way} lifted: back to standing", ends_released(log, f"socket a {way} 7"), log)
+    page.wait(300)
+    check("arrow lifted: then silence", page.log() == [])
+    page.arrow("touchStart")
+    page.log()
+    page.arrow("touchCancel")
+    log = page.log()
+    check("the phone takes the touch away: back to standing", ends_released(log), log)
+    page.arrow("touchStart")
+    page.arrow("touchEnd")
+    page.wait(500)
+    log = page.log()
+    good = log[:1] == ["socket a 0 1 7"] and ends_released(log)
+    check("quick tap: first the arrow, then the release", good, log)
+
+    page.arrow("touchStart")
+    page.log()
+    box = page.page.locator(".dpad-container .btn-stop-all").bounding_box()
+    point = {"x": box["x"] + 20, "y": box["y"] + 20, "id": 1}
+    page.touch.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+    page.wait(300)
+    log = page.log()
+    after = log[log.index("socket s N") :] if "socket s N" in log else []
+    check("STOP with a second finger: at once, then nothing", sorted(after) == sorted(STOP), log)
+    page.arrow("touchEnd")
+    check("lifted after a STOP: nothing", page.log() == [])
+    page.page.press(".dpad-container .btn-stop-all", "Enter")
+    log = page.log()
+    check("STOP from the keyboard: once on both ways", sorted(log) == sorted(STOP), log)
+
+    page.arrow("touchStart")
+    page.log()
+    page.run("web.stops++; sockets.at(-1).news()")
+    log = page.log()
+    check("STOP from another phone: lets the arrow go", log[-1:] == ["socket r"], log)
+    page.wait(300)
+    check("STOP from another phone: then silence", page.log() == [])
+    page.arrow("touchEnd")
+    page.arrow("touchStart")
+    log = page.log()
+    check("a new touch has the new number", log and set(log) == {"socket a 0 1 10"}, log)
+
+    page.run("sockets.at(-1).close(); web.stops = 0")
+    page.wait(50)
+    line = page.text("queueStatus")
+    check("not connected: says so", line == "Robot not connected", line)
+    page.log()
+    page.wait(1000)
+    log = page.log()
+    check("connection back, finger never lifted: does not walk", log == [], log)
+    page.arrow("touchEnd")
+    page.arrow("touchStart")
+    log = page.log()
+    check("connection back, a new touch: walks", log and set(log) == {"socket a 0 1 0"}, log)
+    page.run("web.news = false")
+    page.wait(3500)
+    log = page.log()
+    check("robot silent for 3 s: STOP", set(log[-2:]) == STOP and log.count("socket s N") == 1, log)
+    page.arrow("touchEnd")
+    page.run("lastNews = Date.now() - 14000")
+    page.wait(1000)
+    check("robot silent for long: connects again", page.run("sockets.length") == 3)
+    page.run("web.news = true")
+    page.log()
+
+    page.run("web.stops = 7; sockets.at(-1).news()")
+    hide = """Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange')); delete document.hidden"""
+    for name, event in {
+        "hidden": hide,
+        "closed": "window.dispatchEvent(new Event('pagehide'))",
+        "without focus": "window.dispatchEvent(new Event('blur'))",
+    }.items():
+        page.run(event)
+        log = page.log()
+        check(f"advanced page {name}, no finger: nothing", log == [], log)
+        page.arrow("touchStart")
+        page.log()
+        page.run(event)
+        log = page.log()
+        check(f"advanced page {name}, finger on an arrow: STOP", set(log[-2:]) == STOP, log)
+        page.arrow("touchEnd")
+        page.log()
+
+    page.run("web.stops = 7; sockets.at(-1).news()")
+    button = page.page.locator("button:text-is('\u25b2')").bounding_box()
+    page.page.mouse.move(button["x"] + 5, button["y"] + 5)
+    page.page.mouse.down()
+    page.log()
+    page.page.mouse.move(2, 2)
+    page.page.mouse.up()
+    log = page.log()
+    check("mouse button lifted away from the arrow: back to standing", ends_released(log), log)
+    page.page.mouse.move(button["x"] + 5, button["y"] + 5)
+    page.page.mouse.down(button="right")
+    page.wait(300)
+    log = page.log()
+    check("right mouse button on an arrow: nothing, its menu would hide the lift", log == [], log)
+    page.page.mouse.up(button="right")
+    page.close("advanced arrows")
+
+
+def test_advanced_gamepad(browser):
+    page = AdvancedPage(browser)
+    page.run("""window.pad = { index: 0, axes: [0, -1],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+      window.pads = [pad];
+      navigator.getGamepads = () => pads; 0""")
+    page.wait(1300)
+    log = page.log()
+    check("gamepad that arrives with the stick pushed: nothing", log == [], log)
+    page.run("pad.axes = [0, 0]")
+    page.log()
+    page.run("pad.axes = [0, -1]")
+    page.wait(200)
+    log = page.log()
+    check("gamepad, stick up: forward", len(log) > 1 and set(log) == {"socket a 0 1 7"}, log)
+    page.run("pad.buttons[8].pressed = true")
+    page.wait(200)
+    page.log()
+    page.run("pad.buttons[8].pressed = false")
+    page.wait(300)
+    log = page.log()
+    check("gamepad, STOP: the stick still pushed does not count", log == [], log)
+    page.run("pad.axes = [0.8, -0.6]")
+    page.wait(200)
+    log = page.log()
+    check("gamepad, STOP: nor when it slides to the side", log == [], log)
+    page.run("pad.axes = [0, 0]")
+    page.log()
+    page.run("pad.axes = [1, 0]")
+    log = page.log()
+    check("gamepad, STOP: from the centre it counts again", set(log) == {"socket a 1 0 8"}, log)
+    page.run("pad.axes = [0.6, -0.8]")
+    page.wait(200)
+    log = page.log()
+    check("gamepad, the stick slides while it walks: it turns", log[-1:] == ["socket a 0 1 8"], log)
+    page.run("web.stops++; sockets.at(-1).news()")
+    page.log()
+    page.run("pad.axes = [0.8, -0.6]")
+    page.wait(200)
+    log = page.log()
+    check("gamepad, STOP from another phone, the stick slides: nothing", log == [], log)
+    page.run("pad.axes = [0, 0]")
+    page.log()
+    page.run("pad.buttons[14].pressed = true")
+    log = page.log()
+    check("gamepad, cross: left", log and set(log) == {"socket a -1 0 9"}, log)
+    page.run("pads = [null]")
+    log = page.log()
+    check("gamepad gone: back to standing", log[-1:] == ["socket r"], log)
+    page.wait(300)
+    check("gamepad gone: then silence", page.log() == [])
+    page.close("gamepad")
+
+    page = AdvancedPage(browser)
+    page.run("""window.pad = { index: 0, axes: [0, 0],
+        buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i == 16 })) };
+      navigator.getGamepads = () => [pad]; 0""")
+    page.wait(1300)
+    log = page.log()
+    check("gamepad, STOP as the very first button", sorted(log) == sorted(STOP), log)
+    page.close("gamepad, first button")
+
+
+def test_advanced_sliders(browser):
+    """A slider sends its last position, one request at a time, and nothing after a STOP."""
+    page = AdvancedPage(browser)
+    page.run("openMotorControl(); web.slow = 150; web.together = 0")
+    box = page.page.locator("#motor3").bounding_box()
+
+    def drag(start, end, steps=20):
+        """The finger stays down."""
+        y = box["y"] + box["height"] / 2
+        page.page.mouse.move(box["x"] + box["width"] * start, y)
+        page.page.mouse.down()
+        for i in range(steps):
+            x = start + (end - start) * (i + 1) / steps
+            page.page.mouse.move(box["x"] + box["width"] * x, y)
+            page.wait(20)
+
+    drag(0.5, 0.9)
+    page.wait(400)
+    page.page.mouse.up()
+    log = page.log()
+    value = page.page.input_value("#motor3")
+    check(
+        "slider: the last position arrives",
+        log[-1:] == [f"/cmd?motor=3&value={value}&stops=7"],
+        log,
+    )
+    together = page.run("web.together")
+    check("slider: one request at a time", len(log) >= 2 and together == 1, (together, log))
+    check(
+        "slider: shows the accepted angle",
+        page.text("m3val") == value + "\u00b0",
+        page.text("m3val"),
+    )
+
+    page.run("web.status = 409; web.text = 'make it sit down first'")
+    drag(0.9, 0.8, 2)
+    page.page.mouse.up()
+    page.wait(400)
+    check(
+        "slider refused: says why",
+        page.text("m3val") == "make it sit down first",
+        page.text("m3val"),
+    )
+    page.run("web.status = 200; web.text = 'OK'")
+    page.log()
+
+    drag(0.8, 0.6, 4)
+    page.run("web.stops++; sockets.at(-1).news()")  # STOP from another phone
+    page.wait(200)
+    page.log()
+    page.page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + 3, steps=5)
+    page.page.mouse.up()
+    page.wait(300)
+    log = page.log()
+    check("slider after a STOP: the finger still down does not count", log == [], log)
+    drag(0.3, 0.4, 3)
+    page.page.mouse.up()
+    page.wait(400)
+    log = page.log()
+    check("slider after a STOP: a new touch works", log and log[-1].endswith("&stops=8"), log)
+    page.page.focus("#motor3")
+    for _ in range(3):  # a key that stays down: after the first time the browser says "repeat"
+        page.page.keyboard.down("ArrowRight")
+        page.wait(200)
+    log = page.log()
+    check("slider with the keyboard", log and log[-1].endswith("&stops=8"), log)
+    page.run("web.stops++; sockets.at(-1).news()")
+    page.log()
+    for _ in range(3):
+        page.page.keyboard.down("ArrowRight")
+        page.wait(200)
+    log = page.log()
+    check("slider after a STOP: a key still held does not count", log == [], log)
+    page.page.keyboard.up("ArrowRight")
+    page.page.keyboard.down("ArrowRight")
+    page.wait(200)
+    log = page.log()
+    check("slider after a STOP: a key pressed again works", log and log[-1].endswith("=9"), log)
+    page.page.keyboard.up("ArrowRight")
+    page.close("sliders")
+
+
+def test_advanced_stop_in_panels(browser):
+    """The two panels cover the page: each one has its STOP, wherever it is scrolled."""
+    for width, height in ((390, 664), (320, 454), (844, 390)):
+        for panel, open_it in (
+            ("settingsPanel", "openSettings()"),
+            ("motorControlPanel", "openMotorControl()"),
+        ):
+            page = AdvancedPage(browser, False, width, height)
+            page.run(open_it)
+            page.wait(100)
+            page.log()
+            for place in (0, 0.5, 1):
+                page.run(f"""(() => {{ const p = document.getElementById('{panel}');
+                    p.scrollTop = p.scrollHeight * {place}; }})()""")
+                name = f"{panel} {width}x{height}, scrolled to {place}: "
+                where = page.page.locator(f"#{panel} .btn-stop-all")
+                if not where.count():
+                    check(name + "STOP", False)
+                    continue
+                box = where.bounding_box()
+                x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                page.page.touchscreen.tap(x, y)
+                log = page.log()
+                good = box["y"] >= 0 and box["y"] + box["height"] <= height
+                check(name + "STOP", good and sorted(log) == sorted(STOP), (box, log))
+            page.close(f"{panel} {width}x{height}")
+
+
+def test_advanced_orders(browser):
+    page = AdvancedPage(browser)
+    page.page.click("text=Wave")
+    log = page.log()
+    check("a move carries the number of STOPs", log == ["/cmd?pose=wave&stops=7"], log)
+    page.run("document.cookie = 'pin=4826;path=/'; sockets.at(-1).onmessage({ data: '#1' })")
+    log = page.log()
+    check("the phone remembers the PIN: it gives it", log == ["socket n 4826"], log)
+    page.run("sockets.at(-1).onmessage({ data: '#2' })")
+    line = page.text("queueStatus")
+    check(
+        "wrong PIN: says so",
+        line == "PIN needed: enter it, or set a new one, on the main page",
+        line,
+    )
+    page.run("openSettings()")
+    page.log()
+    page.run("saveSettings()")
+    log = page.log()
+    check("settings", log == ["/setSettings?frameDelay=100&motorCurrentDelay=20"], log)
+    page.run("web.news = false; sockets.at(-1).close()")
+    page.wait(900)
+    page.log()
+    page.run("pose('dance')")
+    page.arrow("touchStart")
+    page.arrow("touchEnd")
+    log = page.log()
+    check("no news from this connection yet: no orders", log == [], log)
+    page.close("advanced orders")
+
+
+def test_advanced_refused(browser):
+    """Without the PIN the robot answers 401 with a sentence: the page must show it."""
+    page = AdvancedPage(browser)
+    refusal = "PIN needed: enter it, or set a new one, on the main page"
+    page.run(f"web.status = 401; web.text = '{refusal}'")
+    page.page.click("text=Wave")
+    page.wait(1300)
+    check(
+        "a move without the PIN: says so",
+        page.text("queueStatus") == refusal,
+        page.text("queueStatus"),
+    )
+    page.run("web.status = 200; web.text = 'OK'")
+    page.page.click("text=Wave")
+    page.wait(1300)
+    line = page.text("queueStatus")
+    check("then with the PIN: the sentence goes away", line == "Command Queue: 0/3", line)
+    page.run(f"web.status = 401; web.text = '{refusal}'; openSettings()")
+    page.log()
+    page.run("scanWifi()")
+    page.wait(2500)
+    log = page.log()
+    check("scan without the PIN: asked once", log == ["/api/wifi/scan"], log)
+    check(
+        "scan without the PIN: says so", page.text("wifiResult") == refusal, page.text("wifiResult")
+    )
+    page.run("""document.getElementById('wifiManual').checked = true;
+      document.getElementById('wifiSsidManual').value = 'home'; connectWifi()""")
+    page.wait(2000)
+    result = page.text("wifiResult")
+    check("joining a Wi-Fi without the PIN: says so", result == f"Failed: {refusal}.", result)
+    page.close("advanced refused")
+
+
+def test_signal(browser):
+    phone = Phone(browser, italian=False)
+    phone.run("robot.dbm = 0; socketNow().status()")
+    check("only the robot's own network: no invented signal", phone.text("signal") == "Wi-Fi")
+    phone.run("robot.dbm = -55; socketNow().status()")
+    check("home network: signal", phone.text("signal") == "Wi-Fi strong")
+    phone.close("signal")
+
+
+def run(test, *args):
+    try:
+        test(*args)
+    except Exception as e:
+        check(f"{test.__name__} {args[1:]}: gets to the end", False, str(e).split("\n")[0])
+
+
+with sync_playwright() as p:
+    chrome = p.chromium.launch(
+        executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"),
+        headless=True,
+        args=["--remote-debugging-port=0"],
+    )
+    for italian in (True, False) if "main" in PAGES else ():
+        for width in (320, 375, 393):
+            run(test_layout, chrome, italian, width)
+        run(test_pin, chrome, italian)
+    for test in (
+        test_stick,
+        test_stop_both_ways,
+        test_stopped_elsewhere,
+        test_number_of_stops,
+        test_stop_in_view,
+        test_map,
+        test_page_left,
+        test_reconnect,
+        test_low_power,
+        test_signal,
+        test_advanced_arrows,
+        test_advanced_gamepad,
+        test_advanced_sliders,
+        test_advanced_stop_in_panels,
+        test_advanced_orders,
+        test_advanced_refused,
+    ):
+        if ("advanced" if "advanced" in test.__name__ else "main") in PAGES:
+            run(test, chrome)
+    chrome.close()
+print("WRONG:" if failures else "all ok", *failures, sep="\n  " if failures else "")
+sys.exit(bool(failures))
