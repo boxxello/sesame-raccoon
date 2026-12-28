@@ -1,0 +1,6 @@
+# Python packages for robot/navigation and robot/tools: pip install -r requirements.txt
+numpy
+opencv-python
+pillow
+scipy
+websocket-client
