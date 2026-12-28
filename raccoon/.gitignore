@@ -1,0 +1,8 @@
+.env
+build/
+__pycache__/
+*.bin
+*.elf
+*.gcode
+cover/**/*.log
+cover/v4/*.brep

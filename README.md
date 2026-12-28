@@ -1,3 +1,16 @@
+# Sesame Raccoon
+
+A version of the [Sesame robot](https://github.com/dorianborian/sesame-robot) with raccoon faces, a phone joystick, smoother walking and a taller cover, built on an ESP32-S3-Zero.
+
+<p align="center">
+  <img src="raccoon/faces/images/raccoon.gif" width="49%" alt="Raccoon face that blinks and looks around">
+  <img src="raccoon/faces/images/boxer.gif" width="49%" alt="Boxing raccoon that trains">
+</p>
+
+**[See what we added](raccoon/README.md)**: code, faces and cover are in the [`raccoon`](raccoon/) folder. Unofficial version; everything outside that folder is the original project, and its README follows.
+
+---
+
 # The Sesame Robot Project 
 ___
 ![License](https://img.shields.io/badge/License-APACHE2.0-yellow)
