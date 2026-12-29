@@ -21,7 +21,7 @@ The Sesame project did not make or check these pictures.
 | [03-battery-switch-ubec.png](03-battery-switch-ubec.png) again | Now the switch: press it into the cover first, then solder its wires. |
 | [07-diode.png](07-diode.png) | The diode between the +5 V rail and the ESP32. Fit it last, after the other joints are checked. |
 | [08-zip-tie.png](08-zip-tie.png) | How to fold and tie the spare servo wire, and why the leg wires stay loose. |
-| [09-what-goes-where.png](09-what-goes-where.png) | Where each part goes inside our taller top cover ([`cover/v2`](../cover/v2)), and how to close it. |
+| [09-what-goes-where.png](09-what-goes-where.png) | Where each part goes inside our taller top cover, and how to close it. |
 
 ## Parts used in these pictures
 
@@ -118,7 +118,7 @@ python3 assembly.py      # pictures 02, 08 and 09, then overview.png
 - The robot, its frame, its cover and its guides come from the
   [Sesame robot project](https://github.com/dorianborian/sesame-robot), licensed under Apache-2.0.
 - The taller cover in picture 9 is a changed version of the official top cover: 20 mm taller, with side vents, a front
-  opening and two small shelves for the UBEC. Its files are in [`cover/v2`](../cover/v2). The outlines of the frame and the
+  opening and two small shelves for the UBEC. Its files are not in this repository. The outlines of the frame and the
   battery lid are cuts through the official parts.
 - All pictures are drawn by the code in `draw/`. They contain no photos and no official figures.
 

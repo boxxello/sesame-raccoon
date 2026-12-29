@@ -2,7 +2,7 @@
 
 Sesame is a small four-legged robot with a face. This folder holds our additions to the original
 [Sesame robot](https://github.com/dorianborian/sesame-robot): raccoon faces, a phone page with a joystick, smoother walking,
-a taller cover, and pictures that show how to wire it by hand with a Waveshare ESP32-S3-Zero. Everything outside this folder
+and pictures that show how to wire it by hand with a Waveshare ESP32-S3-Zero. Everything outside this folder
 is the original project.
 
 <p align="center">
@@ -19,7 +19,6 @@ is the original project.
 | [`robot/navigation/`](robot/navigation/) | PC program that guides the robot to a point, using a webcam |
 | [`robot/tests/`](robot/tests/) | Checks that run on a PC, without the robot: [`run.sh`](robot/tests/run.sh) starts all of them |
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
-| [`cover/`](cover/) | Taller top cover with more room for the wires |
 
 ## Safety first
 
@@ -208,16 +207,8 @@ the webcam guide, start it again too: the program and the PC programs must be of
 
 ## The taller cover
 
-| | Cover v2 | Cover v4 |
-|---|---|---|
-| State | Printed once, on our robot | **Not printed yet** |
-| File to print | [`v2/cover2.stl`](cover/v2/cover2.stl) | [`v4/cover4.stl`](cover/v4/cover4.stl) and one nose: [`nose_blank.stl`](cover/v4/nose_blank.stl), or [`nose_distance_sensor.stl`](cover/v4/nose_distance_sensor.stl) for a VL53L0X |
-| What changes | 20 mm taller than the official cover, side vents, shelves for the UBEC | Also a snap-in seat for the balance sensor, a clear plastic sheet (27.6 x 15.6 x 0.5 mm, not included) in front of the display and more room for the legs |
-| Screws | 4 self-threading M2 x 6, from below | 4 M2.5 x 8 with M2.5 nuts; the 4 corner holes of the frame must be drilled to 3 mm |
-
-In the slicer the cover appears lying on its side: turn it so that it stands on its open bottom, as on the robot. Lay the nose
-flat. The cover needs supports. We printed v2 in PLA: about 2 hours, 33 g. The `.step` files are for changing the shape;
-`cover2.py` and `cover4.py` rebuild everything with FreeCAD.
+Our robot wears a top cover 20 mm taller than the official one, because the hand-made wiring needs more room. Its files are
+not in this repository: if you would like them, open an issue and ask. The program does not depend on the cover.
 
 ## What was tested
 
@@ -231,7 +222,7 @@ come on one at a time, the motors off after 5 minutes), the arrows, gamepad and 
 language button, the check that rejects other websites, and the current version of the webcam guide.
 
 **Never tested:** a real fall, the robot's own network coming back when the home Wi-Fi is lost, an update that breaks off
-halfway, how long the battery lasts, cover v4. We do not know that cover v2 closes with all the wires and screws in place.
+halfway, how long the battery lasts, our taller cover v4. We do not know that our printed cover closes with all the wires and screws in place.
 
 If you try it, keep the switch within reach the first time.
 
@@ -241,7 +232,7 @@ Unofficial version, not made or checked by the Sesame project.
 
 | Part | Licence |
 |---|---|
-| Robot program, test sketches, PC programs, covers and build pictures | Apache-2.0, like the original project: [LICENSE](../LICENSE) |
+| Robot program, test sketches, PC programs and build pictures | Apache-2.0, like the original project: [LICENSE](../LICENSE) |
 | Our drawings and their player: [`faces/`](faces/) and the copies `raccoon.h`, `boxer.h` and `FaceStep.h` in the robot program | MIT: [faces/LICENSE](faces/LICENSE) |
 | `faces/examples/EyeMoods`, `faces/tools/render_eyes` and the pictures in `faces/images/eyes` | GPL-3.0-or-later: [text](faces/LICENSES/GPL-3.0.txt) |
 | **The compiled robot program** (the `.bin` file) | GPL-3.0-or-later as a whole, because it contains the RoboEyes library |
