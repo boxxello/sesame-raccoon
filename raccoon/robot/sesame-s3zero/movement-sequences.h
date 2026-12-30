@@ -185,7 +185,7 @@ inline void runPointPose() {
   Serial.println(F("POINT")); 
   setFaceWithMode("point", FACE_ANIM_BOOMERANG); 
   setServoAngle(L2, 90); setServoAngle(R1, 135); 
-  setServoAngle(R2, 100); setServoAngle(L4, 180); 
+  setServoAngle(R2, 95); setServoAngle(L4, 180);   // R2 at 100 as in the original touches the side of the low cover (from 97.5)
   setServoAngle(L1, 25); setServoAngle(L3, 145);
   setServoAngle(R4, 80); setServoAngle(R3, 170); 
   delayWithFace(2000); 

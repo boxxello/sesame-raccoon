@@ -16,6 +16,7 @@ struct PhoneSocket : WebSocketsServer {
 
 PhoneSocket ws(81);
 #include "body.h"
+#include "front.h"
 #include "phone-page.h"
 #include "map-page.h"
 
@@ -63,7 +64,22 @@ const float FIVE_TURNS = 1800;  // degrees
 float turnsFrom = NAN;          // the heading before the five turns, if it has finished them
 const char MOVES[] =
     " up down sleep level stretch wag spin race square home box stand rest forward backward left right wave dance swim "
-    "point pushup bow cute freaky worm shake shrug dead crab turns ";
+    "point pushup bow cute freaky worm shake shrug dead crab turns getup something demo ";
+void tailLimp();  // tail.h
+bool canGetUp();
+void checkTail();
+extern uint8_t tailMode, lifeMode, roofMode;
+const float RATE_WITH_CAMERA = 1.7f;  // steps/s at most, whoever asks
+// In the simulator, with 110 g on the roof: the first two tip it over one time in seven, the others stall weak knees.
+const char NOT_WITH_CAMERA[] = " worm freaky wave box ";
+void panTo(float degrees);
+String somethingToDo();  // life.h
+void checkLife();
+void panMessage(const char *m);  // pan.h
+void panLimp();
+void checkPan();
+extern float panAngle, panGoal;
+extern bool panOn;
 
 bool inList(const char *l, const char *n) {
   String q = String(" ") + n + " ";
@@ -144,6 +160,7 @@ String stopSent;
 // First the pins, all at once. Then the pulses are set to zero and one period (20 ms) goes by: a PWM channel keeps its
 // last pulse, and the next leg that gets it would start with the angle of the leg that had it before.
 void detachMotors() {
+  tailLimp();
   if (!motorsOn()) return;
   for (int i = 0; i < 8; i++)
     if (servos[i].attached()) pinMatrixOutDetach(servoPins[i], false, false);
@@ -159,6 +176,7 @@ void stopRobot() {
   stops++;
   currentCommand = "";
   detachMotors();
+  panLimp();
   for (int i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i++)
     if (stickMs[i] && millis() - stickMs[i] < STICK_FORGOTTEN_MS) stickBlocked[i] = true;
 }
@@ -194,8 +212,17 @@ bool startMotion(int who) {
   return true;
 }
 
-bool startCommand(const String &c, int who) {
-  if (!startMotion(who)) return false;
+bool startCommand(const String &asked, int who) {
+  const String c = asked == "something" ? somethingToDo() : asked;
+  if (roofMode && inList(NOT_WITH_CAMERA, c.c_str())) return false;
+  if (c == "getup") {  // the only order for a robot that is not upright, see tail.h
+    if (!canGetUp()) return false;
+    driver = who;
+    motionMs = activeMs = millis();
+    wakeUp();
+    recordInput();
+  } else if (!startMotion(who))
+    return false;
   uprightKnown = true;
   currentCommand = c;
   exitIdle();
@@ -378,6 +405,21 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
       holdAngle = constrain(a, 0.0f, 0.1f);
       holdRate = constrain(b, 0.0f, 0.01f);
     }
+  } else if (m[0] == 'u' && m[2] >= '0' && m[2] <= '2') {  // the tail that puts it back on its feet, see tail.h
+    tailMode = m[2] - '0';
+    prefs.putInt("tail", tailMode);
+  } else if (m[0] == 'j' && m[2] >= '0' && m[2] <= '2') {  // a life of its own, see life.h
+    lifeMode = m[2] - '0';
+    prefs.putInt("life", lifeMode);
+  } else if (m[0] == 'D' && (m[2] == '0' || m[2] == '1')) {  // stops in front of obstacles, see front.h
+    frontMode = m[2] - '0';
+    prefs.putInt("front", frontMode);
+  } else if (m[0] == 'o' && (m[2] == '0' || m[2] == '1')) {  // what is on the roof, see pan.h
+    roofMode = m[2] - '0';
+    prefs.putInt("roof", roofMode);
+    if (!roofMode) panLimp();
+  } else if (m[0] == 'v') {  // the camera that turns, see pan.h
+    panMessage(m);
   } else if (m[0] == 'm' && m[2] >= '0' && m[2] <= '2')
     gait = m[2] - '0';
 }
@@ -574,6 +616,7 @@ bool keepGoing(const char *cmd) {
 // Shared by all moves: between straight and curve the legs do not jump and do not start again from
 // standing still.
 float phase = 0, walkX = 0, walkY = 0, walkReverse = 0;
+unsigned long heldMs = 0;  // since when the legs have been still in front of an obstacle, 0 = they are not
 
 template <typename F>
 bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, float fy, F done) {
@@ -589,7 +632,25 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     lookX = tx;
     lookY = ty;
     if (joystick) steer(tx, ty);
+    // Something ahead: the legs stay where they are. Ending the step would take twice the road. The stick can still turn
+    // and go back; a move that goes by itself gives up after a second.
+    if (frontBlocks(ty)) {
+      if (!heldMs) heldMs = now;
+      setEyes(EYES_SURPRISED);
+      if (!joystick && now - heldMs > 1000) {
+        currentCommand = "";
+        heldMs = 0;
+      }
+      continue;
+    }
+    if (heldMs) {  // on from where the legs are
+      heldMs = 0;
+      x = y = walkReverse = 0;
+      walkStartMs = now;
+      for (int i = 0; i < 8; i++) walkFrom[i] = readAngle(i);
+    }
     int mode = fixedMode >= 0 ? fixedMode : advancedStick ? 3 : gait;
+    if (roofMode && mode == 2) mode = 1;  // running with the camera is too much for the hips
     if (volts > 3 && volts < 7.0f) mode = 0;
     setEyes(mode == 2 ? EYES_RUN : EYES_DRIVE);
     if (bodyOk && fabsf(tx) < 0.12f && fabsf(ty) > 0.1f) {  // keeps the heading with the gyroscope
@@ -607,12 +668,13 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     float k = min(1.0f, dt * 7);
     x += (tx - x) * k;
     y += (ty - y) * k;
-    phase += 2 * PI * stepRate[mode] * dt;
+    float rate = roofMode ? min(stepRate[mode], RATE_WITH_CAMERA) : stepRate[mode];
+    phase += 2 * PI * rate * dt;
     if (phase > 2 * PI) phase -= 2 * PI;
     float left = constrain(y + x * 0.7f, -1.0f, 1.0f), right = constrain(y - x * 0.7f, -1.0f, 1.0f);
     walkReverse += constrain((left + right < -0.05f ? 1 : 0) - walkReverse, -dt * 5, dt * 5);  // in 0.2 s
     walkStep(phase, left, right, walkReverse, mode);
-    trackWalk(dt, left, right, stepRate[mode], stride[mode]);
+    trackWalk(dt, left, right, rate, stride[mode]);
   }
   return false;
 }
@@ -621,6 +683,7 @@ bool getReady(const char *cmd) {
   if (!isStanding()) setEyes(EYES_DRIVE);
   if (!standFirst(cmd)) return false;
   phase = walkX = walkY = walkReverse = 0;
+  heldMs = 0;
   walkStartMs = millis();
   for (int i = 0; i < 8; i++) walkFrom[i] = readAngle(i);
   return true;
@@ -875,6 +938,11 @@ bool themeRestFace(const String &n) {
   return true;
 }
 
+#include "servo-pwm.h"
+#include "tail.h"
+#include "life.h"
+#include "pan.h"
+
 bool runDriveCommand(const String &c) {  // true if the command belongs to this file
   if (c == "drive")
     walkFor("drive", 0, 0, 0, -1);
@@ -906,6 +974,12 @@ bool runDriveCommand(const String &c) {  // true if the command belongs to this 
     runMove("wave", EYES_HAPPY, waveHello);
   else if (c == "box")
     runBoxing();
+  else if (c == "getup")
+    runGetUp();
+  else if (c == "alone")
+    runAlone();
+  else if (c == "demo")
+    runDemo();
   else if (c == "wag")
     runMove("wag", EYES_HAPPY, wag);
   else
@@ -919,10 +993,15 @@ void startDrive() {
   server.on("/advanced", []() { sendPage(index_html); });
   server.on("/drive", handleRoot);
   theme = prefs.getInt("theme", 0);
+  tailMode = constrain(prefs.getInt("tail", 0), 0, 2);
+  lifeMode = constrain(prefs.getInt("life", 0), 0, 2);
+  roofMode = constrain(prefs.getInt("roof", 0), 0, 1);
+  frontMode = constrain(prefs.getInt("front", 1), 0, 1);
   language = prefs.getInt("lang", 0);
   pin = prefs.getString("pin", "");
   setScreenLight(prefs.getInt("light", 2), false);
   startBody();
+  frontBegin();
   whUsed = prefs.getFloat("wh", -1);
   batteryScale = prefs.getFloat("kbat", 0);
   setupBattery();
@@ -931,12 +1010,13 @@ void startDrive() {
   server.on("/screen",
             []() { server.send_P(200, "application/octet-stream", (const char *)display.getBuffer(), 1024); });
   server.on("/body", []() {
-    char b[320];
+    char b[360];
     snprintf(b, sizeof b,
              "{\"sensor\":%s,\"heading\":%.1f,\"compass\":%.3f,\"deg_per_s\":%.1f,\"tilt\":%.1f,\"shake\":%.2f,"
-             "\"volt\":%.2f,\"wh_used\":%.2f,\"low_power\":%s,\"mhz\":%d,\"motors_on\":%s,\"stops\":%u}",
+             "\"volt\":%.2f,\"wh_used\":%.2f,\"low_power\":%s,\"mhz\":%d,\"motors_on\":%s,\"pan\":%.0f,\"pan_on\":%s,\"front\":%d,\"stops\":%u}",
              bodyOk ? "true" : "false", heading, compassScale, turnRate, tilt, shake, volts, whUsed,
-             lowPower ? "true" : "false", (int)getCpuFrequencyMhz(), motorsOn() ? "true" : "false", stops);
+             lowPower ? "true" : "false", (int)getCpuFrequencyMhz(), motorsOn() ? "true" : "false",
+             panAngle, panOn ? "true" : "false", frontMm, stops);
     server.send(200, "application/json", b);
   });
   server.on("/map.js", []() {
@@ -967,15 +1047,16 @@ void updateDrive() {
   bool sensorWasOk = bodyOk;
   readBody();
   // A sensor that goes silent while the robot is lying on its side is a fall too: it has pulled off the wire.
-  if ((hasFallen() || (sensorWasOk && !bodyOk && max(tilt, lastTilt) >= 55)) && !fallLock &&
+  if ((hasFallen() || (sensorWasOk && !bodyOk && max(tilt, lastTilt) >= 55)) && !fallLock && currentCommand != "getup" &&
       (currentCommand != "" || motorsOn())) {
     fallLock = true;
     stopRobot();
   }
-  // Standing still for 5 minutes without orders: the motors go off where they are, without any movement.
+  // Standing still for 5 minutes without orders (half a minute with the camera, that weighs on the knees): the motors go
+  // off where they are, without any movement.
   if (moveRunning)
     activeMs = millis();
-  else if (motorsOn() && millis() - activeMs > 300000)
+  else if (motorsOn() && millis() - activeMs > (roofMode ? 30000 : 300000))
     detachMotors();
   readBattery();
   estimateBattery();
@@ -983,9 +1064,10 @@ void updateDrive() {
   if (lowPower && currentCommand == "") delay(15);
   // Picked up or bumped: only the face reacts, never the motors.
   static unsigned long surprisedMs = 0;
-  if (currentCommand == "" && !moveRunning && bodyOk && shake > 0.45f && !surprisedMs && (raccoonOn || eyeMode) &&
+  if (currentCommand == "" && !moveRunning && bodyOk && shake > (lifeMode && screenOff ? 0.25f : 0.45f) && !surprisedMs && (raccoonOn || eyeMode) &&
       eyeMode != EYES_TEXT && eyeMode != EYES_BOXER) {
     surprisedMs = millis();
+    if (lifeMode) wakeUp();  // a touch: awake for another five minutes
     exitIdle();
     setEyes(EYES_SURPRISED);
   }
@@ -993,6 +1075,10 @@ void updateDrive() {
     surprisedMs = 0;
     if (eyeMode == EYES_SURPRISED) enterIdle();
   }
+  checkFront();
+  checkTail();
+  checkLife();
+  checkPan();
   checkPlace();
   updateWifiSetup();  // here and not in loop(): the network must come back during a long move too
   sendNews();
@@ -1026,7 +1112,9 @@ void sendNews() {
                 : whUsed >= 0 ? String((int)constrain(100 - whUsed / BATTERY_WH * 100, 0.0f, 100.0f))
                               : String("-1")) +
                "|" + String(floorf(volts * 100) / 100, 2) + "|" + String(lowPower ? 1 : 0) + "|" + String(theme) + "|" +
-               String(language) + "|" + String(pin.length() ? 1 : 0) + "|" + String(stops) + placeNews();
+               String(language) + "|" + String(pin.length() ? 1 : 0) + "|" + String(stops) + placeNews() + "|" + String(tailMode) +
+               "|" + String(lifeMode) + "|" + String((int)lroundf(panGoal)) + "|" + String(panOn ? 1 : 0) + "|" + String(roofMode) +
+               "|" + String(frontState());
     ws.broadcastTXT(s);
   }
 }

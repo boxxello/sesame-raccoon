@@ -21,6 +21,21 @@ is the original project: if you like the robot, give them the star.
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
 | [`gripper/`](gripper/) | **Draft, never printed:** two fingers under the nose, moved by one MG90S |
 
+## This branch: tail, turning camera, life of its own (draft)
+
+> **Never loaded on a real robot.** It passes the checks on a PC and compiles, nothing more. The program that our robot runs
+> is on the [`main`](https://github.com/boxxello/sesame-raccoon/tree/main) branch.
+
+| New | Where it is connected | Without the part |
+|---|---|---|
+| **Stops in front of things**, 30 cm away. Turning and going back always work | VL53L0X distance sensor on the wires of the display and of the balance sensor (I2C) | nothing changes |
+| **Tail** that helps it get up after a fall | servo, signal on pin 1 | leave it off, as it is at the start |
+| **Camera that turns**, from -80 to 80 degrees | servo, signal on pin 3 | leave it off |
+| **Life of its own:** small moves by itself, from the phone page | | |
+
+The first time, with the legs off the ground and the tail and the camera not mounted: check that both servos turn the right
+way. If not, change `TAIL_SIGN` in `tail.h` or `PAN_SIGN` in `pan.h`. If the middle is askew, `TAIL_ZERO` and `PAN_ZERO`.
+
 ## Safety first
 
 - **Never connect the battery and the USB cable together.** The diode does not protect the computer. Before you plug in the
@@ -53,7 +68,7 @@ The first time you need the USB cable. **Battery unplugged.** With USB alone the
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`.
 2. In the Boards Manager install **esp32 by Espressif Systems**, version 4.0.0.
 3. In the Library Manager install: Adafruit GFX Library 2.0.1, Adafruit SSD1306 2.5.18, ESP32Servo 3.0.9, WebSockets 2.7.2
-   (by Markus Sattler), FluxGarage RoboEyes 1.1.1. Other versions may work: we did not try them.
+   (by Markus Sattler), FluxGarage RoboEyes 1.1.1, VL53L0X 1.3.1 (by Pololu). Other versions may work: we did not try them.
 4. [Download this repository](https://github.com/boxxello/sesame-raccoon) (**Code > Download ZIP**), unpack it and open
    `raccoon/robot/sesame-s3zero/sesame-s3zero.ino`.
 5. In the **Tools** menu choose:
@@ -262,6 +277,6 @@ you must also give them its source code under the GPL. Sharing the source files,
   from. Version used: `fe4a1aa`.
 - [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) by Dennis Hoelscher, GPL-3.0-or-later, draws the eye moods.
 - Other libraries in the compiled program: ESP32Servo and WebSockets (LGPL-2.1), Adafruit GFX and SSD1306 (BSD), Adafruit
-  BusIO (MIT).
+  BusIO (MIT), Pololu VL53L0X (MIT, with parts by STMicroelectronics under BSD).
 - The webcam guide can use the [YOLOv10n model](https://huggingface.co/onnx-community/yolov10n) to find people. It is not
   included here and is under AGPL-3.0.

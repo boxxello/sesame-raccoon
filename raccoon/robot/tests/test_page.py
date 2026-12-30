@@ -36,6 +36,7 @@ const robot = {
   blocked: false,  // somebody else pressed STOP while this phone was driving
   stops: 0,
   place: [0, 0, 0, 1, 1, 1],  // x, y, direction, sure, number of the start, number of the map
+  tail: 0, life: 0, pan: 0, roof: 0, front: -1,
   pin: localStorage.pin || '', away: localStorage.away == '1', errors: 0, canSave: true, every: +localStorage.every || 1000,
 };
 window.WebSocket = class {
@@ -54,8 +55,8 @@ window.WebSocket = class {
   locked() { return robot.pin.length == 4 && robot.away && !this.verified }
   answer(data) { if (this.readyState == 1) this.onmessage({ data }) }
   news() {
-    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place } = robot;
-    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place]
+    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front } = robot;
+    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front]
       .join('|'));
   }
   status() {
@@ -86,6 +87,11 @@ window.WebSocket = class {
     if (message[0] == 't') robot.theme = +message[2];
     if (message[0] == 'l') robot.light = +message[2];
     if (message[0] == 'm') robot.gait = +message[2];
+    if (message[0] == 'u') robot.tail = +message[2];
+    if (message[0] == 'j') robot.life = +message[2];
+    if (message[0] == 'o') robot.roof = +message[2];
+    if (message[0] == 'D') robot.front = +message[2];
+    if (/^v -?\\d/.test(message)) robot.pan = +message.slice(2);
   }
   close() {
     this.readyState = 3;
@@ -529,7 +535,9 @@ def test_stop_in_view(browser):
 # What can be ordered with a button: nothing gets lost when the page changes.
 ORDERS = """p up|p down|p home|h|z|c|p turns|d|p level|p race|p box|p wag|p stretch|p spin|p square|p sleep|p wave|p dance
 |p bow|p point|p pushup|p shake|p cute|p shrug|p swim|p worm|p crab|f happy|f love|f surprised|f sad|f angry|f sleepy
-|f curious|f wink|f confused|f normal""".replace("\n", "").split("|")
+|f curious|f wink|f confused|f normal|p something|p demo|p getup|v s|v 0""".replace("\n", "").split(
+    "|"
+)
 
 
 def test_pages(browser):
@@ -629,6 +637,110 @@ def test_what_it_does(browser):
         not page.is_visible("#notice") and "Stopped" in phone.text("statusText"),
     )
     phone.close("says")
+
+
+def test_new_parts(browser):
+    """The camera that turns, the tail, what it does alone, the show."""
+    phone = Phone(browser, False)
+    page = phone.page
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    check("camera: hidden until there is one", not page.is_visible("#pan"))
+    page.tap("nav button:text-is('Settings')")
+    phone.wait(600)
+    page.tap("[data-camera='1']")
+    check("camera: the robot is told", phone.log() == ["o 1"])
+    phone.wait(1200)
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    check("camera: slider and STOP", page.is_visible("#pan") and on_screen(phone, "stop"))
+    box = page.locator("#pan").bounding_box()
+    middle = box["y"] + box["height"] / 2
+    page.touchscreen.tap(box["x"] + 12, middle)
+    phone.wait(250)
+    orders = [m for m in phone.log() if m[0] == "v"]
+    check(
+        "camera: on the left it looks left", len(orders) == 1 and int(orders[0][2:]) >= 70, orders
+    )
+    check(
+        "camera: the page has not moved",
+        phone.run("document.getElementById('pan').getBoundingClientRect().left") == box["x"],
+    )
+    phone.run("""for (let i = 0; i < 50; i++) setTimeout(() => {
+      document.getElementById('pan').value = i; document.getElementById('pan').oninput() }, i * 10)""")
+    phone.wait(900)
+    orders = [m for m in phone.log() if m[0] == "v"]
+    check(
+        "camera: not too many orders, and the last one",
+        3 <= len(orders) <= 8 and orders[-1] == "v -50",
+        orders,
+    )
+    phone.run("robot.pan = 40")
+    phone.wait(2800)
+    check("camera: follows the robot", phone.run("document.getElementById('pan').value") == "-40")
+    page.tap("[data-command='v s']")
+    page.tap("[data-command='v 0']")
+    check("camera: around and ahead", phone.log()[-2:] == ["v s", "v 0"])
+
+    page.tap("[data-command='p something']")
+    phone.run("robot.command = 'wag'; socketNow().news()")
+    phone.wait(2700)
+    check(
+        "something: it has started",
+        "did not" not in phone.text("statusText") and "wagging" in phone.text("statusText").lower(),
+        phone.text("statusText"),
+    )
+    phone.run("robot.command = 'demo'; socketNow().news()")
+    check(
+        "show: says so",
+        phone.text("statusText").lower() == "doing my show",
+        phone.text("statusText"),
+    )
+    phone.run("robot.command = ''; socketNow().news()")
+
+    phone.body = {"sensor": True, "tilt": 170}
+    phone.run("robot.stops++; socketNow().news()")
+    phone.wait(500)
+    check(
+        "tail: no button without a tail",
+        page.is_visible("#notice") and not page.is_visible("#getUp"),
+    )
+    page.tap("nav button:text-is('Settings')")
+    phone.wait(600)
+    page.tap("[data-tail='1']")
+    page.tap("[data-life='2']")
+    check("tail and alone: the robot is told", phone.log()[-2:] == ["u 1", "j 2"])
+    phone.wait(1300)
+    check("tail: the button after a fall", page.is_visible("#getUp") and on_screen(phone, "stop"))
+    page.tap("#getUp")
+    orders = phone.log()
+    check("tail: the order goes out", orders[-1:] == ["p getup"], orders)
+    phone.body = {"sensor": True, "tilt": 2}
+    phone.wait(2000)
+    check("tail: standing, the button goes away", not page.is_visible("#getUp"))
+    phone.open()
+    check(
+        "camera: the robot remembers it",
+        phone.run("robot.roof = 1; socketNow().news(); !document.getElementById('camera').hidden"),
+    )
+    check("camera: not the move that would tip it over", phone.run("buttonOf('worm').hidden"))
+    check(
+        "obstacles: no choice without the sensor",
+        phone.run("document.getElementById('frontSet').hidden"),
+    )
+    phone.run("robot.front = 2; robot.command = 'drive'; socketNow().news()")
+    check(
+        "obstacles: it says why it stands still",
+        "in front" in phone.text("statusText"),
+        phone.text("statusText"),
+    )
+    check(
+        "obstacles: the choice with the sensor",
+        phone.run("!document.getElementById('frontSet').hidden"),
+    )
+    phone.run("document.querySelector('[data-front=\"0\"]').click()")
+    check("obstacles: the robot is told", phone.log()[-1:] == ["D 0"])
+    phone.close("new parts")
 
 
 def test_keys(browser):
@@ -1382,6 +1494,7 @@ with sync_playwright() as p:
         test_stop_in_view,
         test_pages,
         test_what_it_does,
+        test_new_parts,
         test_keys,
         test_map,
         test_robot_drawing,

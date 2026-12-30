@@ -11,6 +11,7 @@
 #include <Update.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <VL53L0X.h>
 #include <ESP32Servo.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -269,7 +270,8 @@ bool screenVisible();
 String activeMove = "";
 bool moveInterrupted = false;
 // STOP, falls and who is driving: the functions are in drive.h.
-extern bool fallLock;
+extern bool fallLock, gettingUp;
+extern const int TAIL_PIN, PAN_PIN;
 bool isStanding(float margin = 50);
 bool stopping = false;         // STOP or a fall: no more writes to the motors until the running move is back in loop()
 bool moveRunning = false;      // loop() is inside a move
@@ -1082,6 +1084,11 @@ void setup() {
   // A restart of the program (home Wi-Fi saved, update, crash) does not stop the PWM: the legs would stay powered while
   // this program believes that they are off, and STOP would do nothing.
   for (int p : servoPins) pinMatrixOutDetach(p, false, false);
+  for (int p : {TAIL_PIN, PAN_PIN}) {  // low at once: PAN_PIN on 43 would go on with what the UART writes
+    pinMatrixOutDetach(p, false, false);
+    pinMode(p, OUTPUT);
+    digitalWrite(p, LOW);
+  }
   Serial.begin(115200);
   randomSeed(micros());
   
@@ -1579,7 +1586,7 @@ void attachServo(uint8_t ch) {
 
 // The only function that writes to the motors: nothing passes after STOP or a fall.
 void writeAngle(uint8_t ch, float ang) {
-  if (stopping || fallLock || !isfinite(ang)) return;
+  if (stopping || (fallLock && !gettingUp) || !isfinite(ang)) return;
   ang = constrain(ang, 0.0f, 180.0f);
   attachServo(ch);
   lastAngle[ch] = ang;

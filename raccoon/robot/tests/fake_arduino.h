@@ -38,11 +38,14 @@ struct Event {
 struct World {
   unsigned long ms = 1000, end = ~0UL;
   float tilt = 0;      // degrees
+  float bump = 0;      // g: a knock
+  float rolled = 0;    // the same around a level axis: the vertical one does not feel it
   float carried = 0;   // degrees/s that the gyroscope feels when a hand moves it
   std::function<float()> turning;  // degrees/s when it turns on the floor; empty = it never turns
   // How much the nose and the right side are up now, radians.
   std::function<void(float &nose, float &side)> lean;
   bool mountedAcross = false;
+  int front = 0;       // mm to what is ahead, for the distance sensor; 0 = there is no such sensor, -1 = it has gone silent
   bool sensor = true;  // the MPU-6050 answers
   bool busStuck = false;  // a wire of the sensor or of the screen touches another one: every transfer waits its time out
   bool asleep = false, wakes = true;  // it answers only zeros; writing to it wakes it up
@@ -438,7 +441,7 @@ struct FakeWire {
       }
       return n;
     }
-    for (int v : {(int)(sinf(r) * 8192), 0, (int)(cosf(r) * 8192), 0, (int)(world.carried * 65.5f), 0, turn}) {
+    for (int v : {(int)(sinf(r) * 8192 * (1 + world.bump)), 0, (int)(cosf(r) * 8192 * (1 + world.bump)), 0, (int)(world.carried * 65.5f), (int)(world.rolled * 65.5f), turn}) {
       if (world.asleep) v = 0;
       bytes.push_back(v >> 8);
       bytes.push_back(v);
@@ -450,6 +453,23 @@ struct FakeWire {
 };
 
 inline FakeWire Wire;
+
+// The distance sensor: a reading every 33 ms of world.front.
+struct VL53L0X {
+  enum { SYSTEM_INTERRUPT_CLEAR = 0x0B, RESULT_INTERRUPT_STATUS = 0x13, RESULT_RANGE_STATUS = 0x14 };
+  uint8_t last_status = 0;
+  unsigned long taken = 0;
+  void setBus(FakeWire *) {}
+  void setTimeout(uint16_t) {}
+  bool init() { return world.front > 0; }
+  void startContinuous(uint32_t) {}
+  uint8_t readReg(uint8_t) {
+    last_status = world.busStuck ? 5 : 0;
+    return world.front > 0 && world.ms - taken >= 33 ? 4 : 0;
+  }
+  uint16_t readReg16Bit(uint8_t) { return world.front; }
+  void writeReg(uint8_t, uint8_t) { taken = world.ms; }
+};
 
 // ---- Screen and eyes
 enum { SSD1306_BLACK, SSD1306_WHITE, SSD1306_SWITCHCAPVCC, SSD1306_DISPLAYON, SSD1306_DISPLAYOFF, SSD1306_SETCONTRAST };

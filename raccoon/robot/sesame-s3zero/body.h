@@ -16,6 +16,7 @@ bool bodyOk = false;       // and since then it has given a real reading, not on
 float heading = 0, turnRate = 0, tilt = 0, shake = 0;
 // Real degrees for each degree the gyroscope counts: every chip has its own, some percent away from 1 (message "d").
 float compassScale = 1;
+float stir = 0;  // degrees/s around any axis: is a hand moving it?
 float lastTilt = 0;  // of the last reading alone: tilt is smoothed and gets there 0.3 s later
 float upNow[3] = {0, 0, 1}, upStart[3] = {0, 0, 1}, gyroZero[3] = {0, 0, 0};
 float upFast[3] = {0, 0, 1};  // the vertical for keeping level: it follows the gyroscope at once, gravity slowly
@@ -133,7 +134,9 @@ void readBody() {
     for (int i = 0; i < 3; i++) gyroZero[i] += (g[i] - gyroZero[i]) * min(1.0f, dt / tau);
   }
   float v = 0, c = 0, last = 0;
+  stir = 0;
   for (int i = 0; i < 3; i++) {
+    stir = max(stir, fabsf(g[i] - gyroZero[i]));
     v += (g[i] - gyroZero[i]) * upNow[i] / m;
     c += upStart[i] * upNow[i] / m;
     last += upStart[i] * a[i] / n;
