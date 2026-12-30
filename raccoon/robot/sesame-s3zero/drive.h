@@ -236,6 +236,18 @@ void moveStick(uint8_t n, float x, float y, bool advanced) {
 }
 
 bool pinOk[WEBSOCKETS_SERVER_CLIENT_MAX] = {};  // phones that already gave the PIN
+String keyNumber[WEBSOCKETS_SERVER_CLIENT_MAX];  // for the proof of the main password, see provesMainPassword()
+
+// #1 PIN needed, #2 wrong, #3 too many errors: each with a number, new at every arrival and after every try.
+void askKey(uint8_t n, const char *code, bool fresh) {
+  if (fresh) {
+    char c[17];
+    snprintf(c, sizeof c, "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+    keyNumber[n] = c;
+  }
+  ws.sendTXT(n, (String(code) + " " + keyNumber[n]).c_str());
+}
+
 bool newsNow = false;  // a phone has just arrived: it needs the number of STOPs before its first touch
 
 void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
@@ -243,7 +255,7 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
     ws.clearMissedAnswers(n);
     newsNow = true;
     pinOk[n] = false;
-    if (ws.needsPin(n)) ws.sendTXT(n, "#1");
+    if (ws.needsPin(n)) askKey(n, "#1", true);
     wakeUp();
     return;
   }
@@ -268,16 +280,27 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
     return;
   }
   bool needed = ws.needsPin(n);
-  if (data[0] == 'n') {  // n 1234: the phone sends the PIN, or the update password, which can be long
-    pinOk[n] = needed && length > 2 && checkKey(String((const char *)data + 2, length - 2));
-    ws.sendTXT(n, !needed || pinOk[n] ? "#0" : tooManyErrors() ? "#3" : "#2");
+  if (data[0] == 'n') {  // n 1234 = the PIN, n =abc... = the proof of the main password, which opens also after 5 errors
+    String key = length > 2 ? String((const char *)data + 2, length - 2) : String();
+    pinOk[n] = needed && key.length() && (key[0] == '=' && provesMainPassword(key.substring(1), keyNumber[n]) || checkKey(key));
+    if (!needed || pinOk[n])
+      ws.sendTXT(n, "#0");
+    else
+      askKey(n, tooManyErrors() ? "#3" : "#2", true);
+    return;
+  }
+  if (data[0] == 'N' && (!needed || pinOk[n])) {  // N text = password of the robot's own Wi-Fi, N - = the factory one
+    String p = length > 2 ? String((const char *)data + 2, length - 2) : String();
+    bool good = p == "-" || (p.length() >= 8 && p.length() <= 63);
+    for (char c : p) good &= c > ' ' && c < 127;
+    ws.sendTXT(n, good && saveText("ap", p == "-" ? "" : p) ? "#6" : "#7");
     return;
   }
   if (length > 40) return;
   char m[44] = {};
   memcpy(m, data, length);
   if (needed && !pinOk[n]) {  // nothing else works without the PIN
-    ws.sendTXT(n, "#1");
+    askKey(n, "#1", false);
     return;
   }
   // p NAME stops, z stops: a move ordered before the last STOP does not count. Programs can leave the number out.

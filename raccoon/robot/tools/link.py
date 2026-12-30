@@ -103,7 +103,7 @@ class Robot:
                 news = self.ws.recv()
                 if not news:
                     raise ConnectionError("the robot closed the connection")
-                if news == "#1":
+                if news[:2] == "#1":
                     raise ConnectionError("the robot asks for its PIN, use the home Wi-Fi")
                 self.news = news
                 self.heard = time.monotonic()

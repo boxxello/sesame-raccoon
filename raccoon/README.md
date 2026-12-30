@@ -159,12 +159,12 @@ bad Wi-Fi the move can start some seconds later.
 
 ### Who can drive it: PIN and main password
 
-- Anyone near the robot can join its own network, because the password `12345678` is public. You can change it: `AP_PASS` in
-  `sesame-s3zero.ino`, at least 8 characters, then upload again.
+- Anyone near the robot can join its own network, because the password `12345678` is public. **Change it on the phone page:
+  Settings > The robot's own Wi-Fi**, at least 8 letters or numbers. It counts from the next power-on.
 - **PIN:** 4 digits, chosen on the phone page. Off until you set it. The robot then asks every phone, except those that come
   through your saved home Wi-Fi: use a home network you trust.
 - **Main password:** the update password that you save with the cable (next section). It always works in place of the PIN, for
-  example if you forget it.
+  example if you forget it. It does not travel: the phone sends only a proof that it knows it, good for one time.
 - After 5 wrong tries the robot refuses every PIN for one minute. The main password still opens.
 - Forgot the PIN and never saved a main password? Load the program again by USB, with **Tools > Erase All Flash Before Sketch
   Upload > Enabled**. This erases all the settings of the robot.
