@@ -1,11 +1,11 @@
-# Gripper for the chin (draft)
+# Gripper for the chin (second draft)
 
-Two fingers that open and close with **one MG90S**, under the nose. The robot lies down, closes the fingers and stands up.
+Two fingers that stay parallel, moved by **one MG90S**, under the nose. The robot lies down, closes them and stands up.
 
-> **Do not print this one yet: we are drawing it again.** Checking it we found two mistakes: the servo horn does not fit
-> above the link, and it drops too many things. The next one has parallel fingers. This page will say when it is there.
+> **Draft. Drawn and simulated, never printed.** Expect to change something. If you print it, please open an issue and tell
+> what did not fit. The first draft, with fingers that turned on a pivot, was wrong: do not use it.
 
-![The gripper on the robot, half open, and from below](gripper.png)
+![The gripper on the robot, from below and from above](gripper.png)
 
 The upper cover in the picture is another one of ours: it is not in this repository.
 
@@ -13,33 +13,38 @@ The upper cover in the picture is another one of ours: it is not in this reposit
 
 | Print | How many | Notes |
 |---|---|---|
-| [`print/chin_with_gripper.stl`](print/chin_with_gripper.stl) | 1 | the official bottom cover v121 with the frame for the servo, one piece: it takes the place of yours. Needs supports under the roof |
-| [`print/jaw_left.stl`](print/jaw_left.stl) | 1 | the finger that the servo pulls |
-| [`print/jaw_right.stl`](print/jaw_right.stl) | 1 | |
-| [`print/link.stl`](print/link.stl) | 1 | between the servo horn and the left finger |
-| [`print/washer.stl`](print/washer.stl) | 2 | under the fingers |
+| [`print/chin_with_gripper.stl`](print/chin_with_gripper.stl) | 1 | the official bottom cover v121 with the frame for the servo, one piece: it takes the place of yours. **Supports**, also for small overhangs |
+| [`print/crank_left.stl`](print/crank_left.stl) | 1 | the one with the seat for the servo horn |
+| [`print/crank_right.stl`](print/crank_right.stl) | 1 | |
+| [`print/arm.stl`](print/arm.stl) | 2 | behind the cranks, they keep the fingers straight |
+| [`print/jaw_left.stl`](print/jaw_left.stl), [`print/jaw_right.stl`](print/jaw_right.stl) | 1 + 1 | lying on the face that grips |
+| [`print/washer.stl`](print/washer.stl) | 1 | under the right crank |
+
+The files are already turned the way they print. About 40 g and two hours on one plate.
+
+You also need one MG90S with its single horn, 4 screws M2x8, 3 M2x10, 2 M2x6, 1 M2x4, and two rubber bands.
 
 To change it: [`step/`](step/) for any CAD program, [`source/gripper.py`](source/gripper.py) for CadQuery (the numbers are at
-the top). The program also checks that nothing touches, from closed to 51 degrees per finger.
+the top). The program also checks that nothing touches, from closed to 64 mm open.
 
-You also need: one MG90S with its single horn, small screws (M2x8 for the two axles) and a rubber band.
+## Put it together
 
-## No TPU? Rubber bands
+1. Press the horn into the seat of the left crank and hold it with the M2x4, from below. Horns with seven holes: the second
+   hole from the middle. With six: the second or the third.
+2. Servo into the frame from above, shaft down and **towards the left side of the robot**. Two M2x6 through the ears.
+3. Right crank on its axle, washer, M2x10 from below. It must turn freely.
+4. The two arms on the outer posts, M2x10. The fingers on cranks and arms, M2x8. Do not tighten: these screws are hinges.
+5. Turn the servo to its middle from the phone (`K 37`, see below), hold the fingers **37 mm apart**, push the left crank on
+   the shaft with the teeth in step with the other one, then the screw of the servo, from below.
+6. Wind a rubber band around each finger, in the notches. Bare plastic slips.
 
-The fingers have notches: wind a rubber band around each one, bare plastic slips. Another rubber band between the two posts keeps the fingers closed against the play of the gears.
+## What we do not know yet
 
-## What we know is wrong
-
-0. **The horn is about 1 mm lower than drawn** and touches the link. On our servos the far face of the horn is 12.4 to 13.3 mm
-   from the ears.
-1. **The screw of the link almost touches the floor.** Sink it, or raise the link.
-2. **The fingers are 0.8 mm from the floor.** 2 or 3 mm are better, to pass over the joints between tiles (`Z0`).
-3. **The hole of the horn is a guess:** 7 mm from the shaft (`RH`). It works from 6.5 to 8.5 mm: measure yours.
-4. **It drops things.** Simulated with rubber on the fingers, 8 times with each of 6 objects, it carried the object for a metre
-   71% of the times; with the pen 25%, with something soft 50%. A gripper with parallel fingers, in the same trials: 48 out
-   of 48. An older version of this page gave the numbers of that one.
-5. The servo hides a distance sensor in the nose. The gripper needs its own, low, between the fingers.
-6. The room for the front legs was checked with a simple model, without gears and screws.
+1. If it holds as in the simulation. There, with rubber on the fingers, it picked up the object and carried it for a metre
+   44 times out of 48: 8 times with each of 6 objects, on a simplified model.
+2. How much the hinges play after a week.
+3. The servo hides a distance sensor in the nose. The gripper needs its own, low, and there is no place for it yet.
+4. Walking with the fingers wide open the front legs would hit them. Our program narrows them first.
 
 ## What it could pick up (simulated, with parallel fingers)
 
@@ -48,8 +53,9 @@ pens, more than 60 g. Not: bottles, glasses, anything wider than 60 mm.
 
 ## Program
 
-**There is none yet.** The robot program does not move this servo. When you write it: close only while the legs stand still,
-let STOP free the gripper too, and stop pushing once it holds, or the motor stays under load and gets hot.
+Not on this branch yet: it is in the draft [pull request 2](https://github.com/boxxello/sesame-raccoon/pull/2), never tried
+on a real robot. When you write your own: close only while the legs stand still, let STOP free the gripper too, and stop
+pushing once it holds, or the motor stays under load and gets hot.
 
 ## Licence
 
