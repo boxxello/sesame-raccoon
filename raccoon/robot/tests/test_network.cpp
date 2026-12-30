@@ -320,6 +320,11 @@ void testOwnPassword() {
           wifiInfoText.find(now) != std::string::npos && ws.reply.find(now) == std::string::npos);
     before = now;
   }
+  screenOff = true;
+  check("own Wi-Fi: the screen was off", say(0, "N") == "#6" && !screenOff);
+  setScreenLight(0, false);
+  check("own Wi-Fi: the light was at zero", say(0, "N") == "#6" && light);
+  before = ownWifiPassword();
   // /screen gives the picture of the screen to everybody on the network.
   enter(0, OWN);
   say(0, "n 4826");

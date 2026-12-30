@@ -21,8 +21,8 @@ void checkLife() {
   static unsigned long order = 0, calmSince = 0;
   static float restTilt = 0;
   if (currentCommand != "") lifeStops = stops;
-  if (lastInputTime != order) {
-    order = lastInputTime;
+  if (lastOrderMs != order) {
+    order = lastOrderMs;
     lifeTurns = 0;
   }
   if (!bodyOk || currentCommand != "" || shake > 0.06f || stir > 3 || fabsf(tilt - restTilt) > 1.5f) {
@@ -34,12 +34,12 @@ void checkLife() {
     exitIdle();
     setEyes(EYES_SLEEPY);
   }
-  unsigned long alone = millis() - lastInputTime;
+  unsigned long alone = millis() - lastOrderMs;
   if (lifeMode < 2 || lifeTurns >= 3 || alone < LIFE_AT[lifeTurns] || alone > LIFE_END) return;
   if (lifeStops != stops || motorsOn() || !bodyOk || !uprightKnown || tilt > 8 || wavesOn || !lifeBattery()) return;
   if (millis() - calmSince < LIFE_CALM) return;
   if (!startCommand("alone", -1)) return;
-  lastInputTime = order;  // this was not an order
+  lastOrderMs = order;  // this was not an order
   lifeTurns++;
 }
 

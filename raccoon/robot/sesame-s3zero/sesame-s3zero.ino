@@ -11,6 +11,7 @@
 #include <Update.h>
 #include <Preferences.h>
 #include <SHA2Builder.h>
+#include <esp_ota_ops.h>
 #include <Wire.h>
 #include <VL53L0X.h>
 #include <VL53L1X.h>
@@ -83,6 +84,7 @@ uint8_t idleBlinkRepeatsLeft = 0;
 
 // WiFi Info Scrolling
 unsigned long lastInputTime = 0;
+unsigned long lastOrderMs = 0;  // only orders: lastInputTime is also moved to show the network on the screen
 bool firstInputReceived = false;
 bool showingWifiInfo = false;
 int wifiScrollPos = 0;
@@ -321,6 +323,19 @@ void joinHomeWifi() {
 // Update without the cable: POST /update (one .bin file), user "sesame", digest authentication. Sent by
 // ../tools/update.py; the PC does not need to open any port.
 // The new program is chosen only when the whole request has arrived: any interruption leaves the old one.
+// A program that arrives without the cable is on trial: the board goes back to the one before if it restarts, or is
+// switched off, before keepProgram() has said that this one works.
+extern "C" bool verifyRollbackLater() { return true; }
+bool programKept = false;
+
+// It works = a minute without a restart, and somebody can reach it to send another one.
+void keepProgram() {
+  if (programKept || millis() < 60000 || moveRunning || currentCommand != "") return;
+  if (WiFi.status() != WL_CONNECTED && !WiFi.softAPgetStationNum()) return;
+  programKept = true;
+  esp_ota_mark_app_valid_cancel_rollback();
+}
+
 void startOta() {
   otaKey = prefs.getString("ota", "");
   if (otaKey.length() < 12) {
@@ -1691,7 +1706,7 @@ void hideWifiInfo() {
 }
 
 void recordInput() {
-  lastInputTime = millis();
+  lastInputTime = lastOrderMs = millis();
   if (!firstInputReceived) {
     firstInputReceived = true;
     hideWifiInfo();

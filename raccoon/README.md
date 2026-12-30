@@ -220,6 +220,9 @@ python3 tools/update.py
 **The robot sits down first**, because it refuses an update while the motors are on. `python3 tools/update.py now` does not
 move it: use it when the robot is already sitting. If the update breaks off halfway, the old program stays.
 
+**Leave it on for a minute after the update.** The new program is on trial: the robot keeps it after a minute without a restart
+and with somebody able to reach it. If it breaks down before, or you switch the robot off, the old one comes back by itself.
+
 After an update **close the robot's pages on every phone and open them again**: a page left open is still the old one. If you use
 the webcam guide, start it again too: the program and the PC programs must be of the same version.
 

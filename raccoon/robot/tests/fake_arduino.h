@@ -769,16 +769,17 @@ struct Preferences {
   int writes = 0;
   bool full = false;  // nothing can be stored any more
   std::map<std::string, String> texts;
+  std::map<std::string, int> numbers;
 
   void begin(const char *, bool) {}
 
   String getString(const char *k, const char *or_) { return texts.count(k) ? texts[k] : String(or_); }
 
-  int getInt(const char *, int or_) { return or_; }
+  int getInt(const char *k, int or_) { return numbers.count(k) ? numbers[k] : or_; }
 
   float getFloat(const char *, float or_) { return or_; }
 
-  int putInt(const char *, int) { return ++writes, 4; }
+  int putInt(const char *k, int v) { return numbers[k] = v, ++writes, 4; }
 
   int putFloat(const char *, float) { return ++writes, 4; }
 
@@ -790,6 +791,12 @@ struct Preferences {
 };
 
 #define UPDATE_SIZE_UNKNOWN 0
+
+inline int programsKept = 0;
+
+inline int esp_ota_mark_app_valid_cancel_rollback() {
+  return ++programsKept, 0;
+}
 
 struct {
   bool running = false;

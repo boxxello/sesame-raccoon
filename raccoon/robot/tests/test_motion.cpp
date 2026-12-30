@@ -2029,6 +2029,67 @@ void countAlones(unsigned long from, unsigned long to) {
   });
 }
 
+// The home router restarts in the middle of the night: joining again is not an order.
+void routerRestarts() {
+  for (int mode : {0, 1, 2})
+    trial("alone in mode " + std::to_string(mode) + ", the router restarts", [=] {
+      homeSsid = "home";
+      WiFi.state = WL_CONNECTED;
+      usedAndLeft(mode);
+      then(30 * MIN, [] { WiFi.state = WL_DISCONNECTED, world.wifiTries = 0; });
+      static bool shown;
+      eachMs(30 * MIN + 50, 36 * MIN, 50, [] {
+        static int tries = 0;
+        if (world.wifiTries > tries && ++tries == 2) WiFi.state = WL_CONNECTED;  // the router answers while the robot tries
+        shown |= showingWifiInfo;
+      });
+      neverByItself("router", 29 * MIN, 45 * MIN);
+      then(45 * MIN, [] { check(shown, "it has not joined again: this trial proves nothing"); });
+      run(45 * MIN + 100);
+    });
+}
+
+// A program that arrived without the cable is kept only when it has shown that it works.
+void onTrial() {
+  auto kept = [](unsigned long ms, int n) { then(ms, [=] { check(programsKept == n, "kept " + std::to_string(programsKept) + " times at " + std::to_string(world.ms)); }); };
+  trial("new program, at home: kept after a minute", [=] {
+    check(verifyRollbackLater(), "the core keeps it at once");
+    WiFi.state = WL_CONNECTED;
+    kept(58000, 0);
+    kept(63000, 1);
+    kept(300000, 1);
+    run(300100);
+  });
+  trial("new program, nobody can reach it: not kept", [=] {
+    WiFi.state = WL_DISCONNECTED;
+    kept(300000, 0);
+    then(300100, [] { WiFi.state = WL_CONNECTED; });
+    kept(302000, 1);
+    run(302100);
+  });
+  trial("new program: not in the middle of a move", [=] {
+    WiFi.state = WL_CONNECTED;
+    say(50000, "p dance");
+    kept(100000, 0);
+    say(100100, "s");
+    kept(103000, 1);
+    run(103100);
+  });
+}
+
+void remembers() {
+  trial("the choices are still there after the power-on", [] {
+    for (const char *m : {"u 1", "j 2", "o 1", "D 0", "G 1", "t 1", "l 2"}) say(1000, m);
+    then(2000, [] {
+      tailMode = lifeMode = roofMode = gripMode = 0, frontMode = 1;
+      setup();
+      check(tailMode == 1 && lifeMode == 2 && roofMode == 1 && frontMode == 0 && gripMode == 1, "forgotten");
+      check(!attached() && !gripPulse && !panPulse && !tailPulse, "something moves at power-on");
+    });
+    run(2100);
+  });
+}
+
 void ownLife() {
   trial("off from the factory", [] {
     say(1000, "p up");
@@ -2743,6 +2804,9 @@ int main(int n, char **v) {
                {"the tail gets it up", tailGetsItUp},
                {"sliders, cable, power", smallThings},
                {"a life of its own", ownLife},
+               {"the router restarts", routerRestarts},
+               {"new program on trial", onTrial},
+               {"choices kept", remembers},
                {"a wall ahead, L0X", [] { wallAhead(false); }},
                {"a wall ahead, L1X", [] { wallAhead(true); }},
                {"no distance sensor", noSensorAhead},

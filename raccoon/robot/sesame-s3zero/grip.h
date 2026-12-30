@@ -9,7 +9,8 @@
 // fingers have met something, so once they have had the time to arrive it sends a third of the pulses: a servo without
 // electronics of its own then pushes about a third as hard. After two minutes it lets go, before the motor gets too hot.
 //
-// Not 43: the board writes there at power-on, and the fingers would jump.
+// Not 43: the board writes there at power-on, and the fingers would jump. 44 only stays high until the program starts. If
+// they move all the same, 10k between the signal and ground.
 extern const int GRIP_PIN = 44;
 const int GRIP_SIGN = 1;       // -1 if on the real robot it closes instead of opening
 const int GRIP_ZERO = 0;       // us: the teeth of the shaft are 18 degrees apart
