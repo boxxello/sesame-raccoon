@@ -54,14 +54,15 @@ void addToTrail() {
     trailFirst = (trailFirst + 1) % TRAIL;
 }
 
-// At every step of a walk. left and right: stride of the two sides, from -1 to 1.
-void trackWalk(float dt, float left, float right, float rate, float strideLength) {
-  float way = strideLength * (left + right) / 2, a = placeDirection() * PI / 180;
-  float road = roadSpeed(rate, way < 0) * way * dt;
+// At every step of a walk. left and right: stride of the two sides, across: sideways, all from -1 to 1.
+void trackWalk(float dt, float left, float right, float rate, float strideLength, float across) {
+  float way = strideLength * (left + right) / 2, a = placeDirection() * PI / 180, legs = longLegs ? ROAD_LONG_LEGS : 1;
+  float road = roadSpeed(rate, way < 0) * way * legs * dt;
+  float aside = roadSpeed(rate, false) * ROAD_ACROSS * strideLength * across * legs * dt;
   if (!bodyOk) placeSure = false;
   addToTrail();
-  placeX -= sinf(a) * road;
-  placeY += cosf(a) * road;
+  placeX += cosf(a) * aside - sinf(a) * road;
+  placeY += sinf(a) * aside + cosf(a) * road;
 }
 
 // On its side: it has fallen, or somebody is carrying it. Carried flat it does not notice.

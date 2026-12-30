@@ -2079,11 +2079,11 @@ void onTrial() {
 
 void remembers() {
   trial("the choices are still there after the power-on", [] {
-    for (const char *m : {"u 1", "j 2", "o 1", "D 0", "G 1", "t 1", "l 2"}) say(1000, m);
+    for (const char *m : {"u 1", "j 2", "o 1", "D 0", "G 1", "L 1", "t 1", "l 2"}) say(1000, m);
     then(2000, [] {
-      tailMode = lifeMode = roofMode = gripMode = 0, frontMode = 1;
+      tailMode = lifeMode = roofMode = gripMode = longLegs = 0, frontMode = 1;
       setup();
-      check(tailMode == 1 && lifeMode == 2 && roofMode == 1 && frontMode == 0 && gripMode == 1, "forgotten");
+      check(tailMode == 1 && lifeMode == 2 && roofMode == 1 && frontMode == 0 && gripMode == 1 && longLegs == 1, "forgotten");
       check(!attached() && !gripPulse && !panPulse && !tailPulse, "something moves at power-on");
     });
     run(2100);
@@ -2781,6 +2781,144 @@ void cameraTurns() {
   });
 }
 
+// The moves of the original project only say where each motor must arrive: the legs must glide there, not snap.
+void originalMoves() {
+  for (const char *m : {"swim", "point", "pushup", "bow", "cute", "freaky", "worm", "shake", "shrug", "dead", "crab", "rest", "stand"})
+    for (bool fromStanding : {false, true})
+      trial(std::string(m) + (fromStanding ? " from standing" : " from sitting") + " glides", [=] {
+        if (fromStanding) say(10, "p up");
+        then(2990, [] { world.biggestStep = world.biggestJump = world.wrongPulse = 0; });
+        say(3000, std::string("p ") + m);
+        static bool ended;
+        then(16000, [=] {
+          ended = currentCommand == "";
+          check(ended, "it never ends");
+          check(world.biggestStep < 9, "jump of " + std::to_string(world.biggestStep) + " degrees in 15 ms");
+          check(world.wrongPulse < 1, "a motor comes on " + std::to_string(world.wrongPulse) + " degrees away");
+          bool lying = !strcmp(m, "dead") || !strcmp(m, "rest");
+          for (int i = 0; i < 8; i++)
+            check(fabsf(readAngle(i) - (lying && (i > 3 || !strcmp(m, "rest")) ? 90 : STANDING[i])) < 1, "it ends in another pose");
+        });
+        run(16100);
+      });
+  // What a STOP leaves half way must not start again when a motor is tried from the cable.
+  for (int t = 0; t < 600; t += 37)
+    trial("STOP in the middle of a glide, " + std::to_string(t), [=] {
+      say(10, "p up");
+      say(3000, "p worm");
+      say(4000 + t, "s");
+      type(6000, "0 120");
+      then(7000, [] { check(attached() == 1 && fabsf(readAngle(0) - 120) < 1, std::to_string(attached()) + " motors on"); });
+      run(7100);
+    });
+  trial("the push-ups go all the way down and up", [] {
+    say(10, "p up");
+    say(3000, "p pushup");
+    static float low = 0, high = 180;
+    static int times = 0;
+    static bool down = false;
+    eachMs(3000, 9000, 5, [] {
+      low = max(low, readAngle(L3)), high = min(high, readAngle(L3));
+      if (!down && readAngle(L3) > 85) down = true, times++;
+      if (down && readAngle(L3) < 5) down = false;
+    });
+    then(9010, [] { check(low > 89 && high < 1 && times == 5, "from " + std::to_string(high) + " to " + std::to_string(low) + ", " + std::to_string(times) + " times"); });
+    run(9100);
+  });
+}
+
+// The fourth number of the stick: to the side without turning.
+void sideways() {
+  auto place = [](const char *stick, const char *speed, std::function<void()> what) {
+    trial(std::string("stick ") + stick + ", speed " + speed, [=] {
+      say(2000, std::string("m ") + speed);
+      say(2010, "p up");
+      then(3990, [] { world.biggestStep = 0; });
+      hold(4000, 8000, stick);
+      then(7900, [] { check(currentCommand == "drive", "it does not walk"); });
+      then(9500, [=] {
+        check(world.biggestStep < 15, "jump of " + std::to_string(world.biggestStep));
+        check(standing() && currentCommand == "", "it does not stop");
+        what();
+      });
+      run(9600);
+    });
+  };
+  place("0 0 0 1", "1", [] { check(placeX > 35 && fabsf(placeY) < 1, "to the right it goes to " + cm(placeX, placeY)); });
+  place("0 0 0 -1", "2", [] { check(placeX < -50 && fabsf(placeY) < 1, "to the left it goes to " + cm(placeX, placeY)); });
+  place("0 0.7 0 0.7", "1", [] { check(placeX > 15 && placeY > 20, "ahead and to the right it goes to " + cm(placeX, placeY)); });
+  place("0 -0.7 0 0.7", "1", [] { check(placeX > 15 && placeY < -20, "back and to the right it goes to " + cm(placeX, placeY)); });
+  trial("sideways the diagonals push opposite ways", [] {
+    say(2000, "p up");
+    hold(4000, 8000, "0 0 0 1");
+    eachMs(6000, 7900, 10, [] {
+      // Hips: R1 and L2 go ahead with a larger angle, L1 and R2 with a smaller one. Never beyond what the frame allows.
+      for (int i : {R1, R2, L1, L2}) check(fabsf(readAngle(i) - 90) > 5 && fabsf(readAngle(i) - 90) < 81, "a hip at " + std::to_string(readAngle(i)));
+    });
+    run(8000);
+  });
+  trial("sideways: the phone goes silent", [] {
+    say(2000, "p up");
+    hold(4000, 5000, "0 0 0 1");
+    then(5900, [] { check(currentCommand == "" && standing(), "it goes on"); });
+    run(6000);
+  });
+  for (const char *wrong : {"0 0 0 nan", "0 0 7 1", "0 0 0 0"})
+    trial(std::string("stick ") + wrong, [=] {
+      say(2000, "p up");
+      hold(4000, 5000, wrong);
+      then(4900, [] { check(currentCommand == "" && standing() && !placeX, "it walks"); });
+      run(5000);
+    });
+}
+
+void fasterTurns() {
+  static int raised;
+  auto steps = [](const std::string &move) {
+    trial("steps of " + move, [&] {
+      bodyOnFloor(30000);
+      say(2000, "p up");
+      say(4000, "p " + move);
+      raised = 0;
+      eachMs(4500, 6000, 5, [] {
+        static bool up = false;
+        bool now = readAngle(L3) > 25;
+        raised += now && !up;
+        up = now;
+      });
+      then(6100, [] { shared->number = raised; });
+      run(6200);
+    });
+    return (int)shared->number;
+  };
+  int spin = steps("spin"), turns = steps("turns");
+  trialName = "turning on the spot";
+  check(spin >= 4 && turns <= 3, "in 1.5 s it makes " + std::to_string(spin) + " steps, for the compass " + std::to_string(turns));
+  trial("the spin ends where it began", [] {
+    bodyOnFloor(30000);
+    say(2000, "p up");
+    say(4000, "p spin");
+    then(25000, [] { check(currentCommand == "" && standing() && fabsf(body.a - 360) < 20, "it has turned by " + std::to_string(body.a)); });
+    run(25100);
+  });
+}
+
+void thighs() {
+  static float road[2];
+  for (int legs : {0, 1}) {
+    trial("thighs " + std::to_string(legs), [=] {
+      say(1500, "L " + std::to_string(legs));
+      say(2000, "p up");
+      hold(4000, 8000, "0 1 0");
+      then(9000, [] { shared->number = placeY * 100; });
+      run(9100);
+    });
+    road[legs] = shared->number / 100.0f;
+  }
+  trialName = "longer thighs";
+  check(road[0] > 50 && fabsf(road[1] / road[0] - ROAD_LONG_LEGS) < 0.02f, "road " + std::to_string(road[0]) + " and " + std::to_string(road[1]));
+}
+
 int main(int n, char **v) {
   shared = (Shared *)mmap(nullptr, sizeof(Shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 
@@ -2799,6 +2937,10 @@ int main(int n, char **v) {
                {"program stuck", stuck},
                {"motors that come on", comingOn},
                {"walk", walkSmoothly},
+               {"the original moves glide", originalMoves},
+               {"sideways", sideways},
+               {"faster turns", fasterTurns},
+               {"longer thighs", thighs},
                {"map and way back", home},
                {"keeping level", keepLevel},
                {"the tail gets it up", tailGetsItUp},

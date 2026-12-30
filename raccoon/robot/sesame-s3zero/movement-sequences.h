@@ -53,6 +53,7 @@ extern void setFace(const String& faceName);
 extern void setFaceMode(FaceAnimMode mode);
 extern void setFaceWithMode(const String& faceName, FaceAnimMode mode);
 extern void delayWithFace(unsigned long ms);
+extern void settle();  // waits for the motors that are still on their way
 extern void enterIdle();
 extern bool pressingCheck(String cmd, int ms);
 
@@ -82,6 +83,7 @@ inline void runRestPose() {
   Serial.println(F("REST")); 
   setFaceWithMode("rest", FACE_ANIM_BOOMERANG); 
   for (int i = 0; i < 8; i++) setServoAngle(i, 90); 
+  settle();
 }
 
 inline void runStandPose(int face) { 
@@ -95,6 +97,7 @@ inline void runStandPose(int face) {
   setServoAngle(R3, 180); 
   setServoAngle(L3, 0); 
   setServoAngle(L4, 180); 
+  settle();
   if (face == 1) enterIdle();
 }
 
@@ -341,6 +344,7 @@ inline void runDeadPose() {
   setFaceWithMode("dead", FACE_ANIM_BOOMERANG);
   delayWithFace(200);
   setServoAngle(R3, 90); setServoAngle(R4, 90); setServoAngle(L3, 90); setServoAngle(L4, 90);
+  settle();
   if (currentCommand == "dead") currentCommand = "";
 }
 

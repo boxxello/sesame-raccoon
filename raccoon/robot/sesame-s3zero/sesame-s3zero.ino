@@ -237,6 +237,9 @@ void setFaceMode(FaceAnimMode mode);
 void setFaceWithMode(const String& faceName, FaceAnimMode mode);
 void updateAnimatedFace();
 void delayWithFace(unsigned long ms);
+void glideTo(uint8_t ch, float angle);
+void forgetGlides();
+bool glide();
 void enterIdle();
 void exitIdle();
 void updateIdleBlink();
@@ -280,6 +283,7 @@ extern const int TAIL_PIN, PAN_PIN, GRIP_PIN;
 bool isStanding(float margin = 50);
 bool stopping = false;         // STOP or a fall: no more writes to the motors until the running move is back in loop()
 bool moveRunning = false;      // loop() is inside a move
+bool fromCable = false;        // it is only trying all the motors: they go straight there, one after the other
 unsigned long lastPollMs = 0;  // last time the accepted move looked at the network, the cable and the sensor
 unsigned long motionMs = 0;    // last order that moves the legs; 0 = none since power-on
 void stopRobot();
@@ -1276,6 +1280,7 @@ void loop() {
     String cmd = currentCommand;
     moveRunning = true;
     moveInterrupted = false;  // a STOP during a motor moved from the cable sets it too
+    forgetGlides();
     lastPollMs = millis();
     if (cmd != "dance" && cmd != "rest" && cmd != "stand") activeMove = cmd;
     if (runDriveCommand(cmd)) moveInterrupted = false;
@@ -1300,6 +1305,7 @@ void loop() {
     else if (cmd == "crab") runCrabPose();
     else currentCommand = "";
     activeMove = "";
+    forgetGlides();
     if (moveInterrupted) {
       moveInterrupted = false;
       endMove();
@@ -1398,9 +1404,9 @@ void readSerial() {
              if (sscanf(command_buffer + 4, "%d", &angle) == 1) {
                  if (startMotion(-1)) {
                      buffer_pos = 0;  // the cable is read during the waits too: there only "stop" counts
-                     moveRunning = true;
+                     moveRunning = fromCable = true;
                      for (int i = 0; i < 8; i++) setServoAngle(i, angle);
-                     moveRunning = false;
+                     moveRunning = fromCable = false;
                      if (!stopping) { Serial.print("All servos set to "); Serial.println(angle); }
                      return;  // buffer_pos stays: half a "stop" can already be there
                  } else Serial.println(NOT_NOW);
@@ -1561,8 +1567,10 @@ void delayWithFace(unsigned long ms) {
   while (millis() - start < ms) {
     if (stopping || (activeMove.length() && currentCommand != activeMove)) {
       moveInterrupted = true;
+      forgetGlides();
       return;
     }
+    glide();
     updateAnimatedFace();
     server.handleClient();
     updateDrive();
@@ -1624,9 +1632,58 @@ void setServoAngle(uint8_t channel, int angle) {
   }
   if (channel < 8) {
     bool wasOff = !servos[channel].attached();
-    writeAngle(channel, angle);
+    if (moveRunning && !fromCable) {
+      if (wasOff) writeAngle(channel, readAngle(channel));  // it comes on where it should already be
+      glideTo(channel, angle);
+    } else
+      writeAngle(channel, angle);
     delayWithFace(wasOff ? max(20, motorCurrentDelay) : motorCurrentDelay);
   }
+}
+
+// The moves of the original project only say where a motor must arrive. Sent as it is, the leg snaps there with all the
+// force of the motor. Here it glides: it starts and ends gently, and at full speed goes as fast as the motor can
+// follow. The angles are written while delayWithFace() waits.
+const float GLIDE_SPEED = 360;  // degrees per second at most
+struct Glide {
+  float from, to, ms = 0;  // ms = how long it takes, 0 = there is none
+  unsigned long since;
+} glides[8];
+
+void glideTo(uint8_t ch, float angle) {
+  Glide &g = glides[ch];
+  g.from = readAngle(ch);
+  g.to = constrain(angle, 0.0f, 180.0f);
+  g.since = millis();
+  g.ms = fabsf(g.to - g.from) / GLIDE_SPEED * 4000 / 3;
+  if (!g.ms) writeAngle(ch, g.to);  // already there, but its zero can have been corrected
+}
+
+void forgetGlides() {
+  for (Glide &g : glides) g.ms = 0;
+}
+
+// False when all of them have arrived.
+bool glide() {
+  bool going = false;
+  for (int i = 0; i < 8; i++) {
+    Glide &g = glides[i];
+    if (!g.ms) continue;
+    float t = min(1.0f, (millis() - g.since) / g.ms);
+    // A quarter of the time to get to full speed and a quarter to slow down.
+    float way = t < 0.25f ? t * t * 8 / 3 : t > 0.75f ? 1 - (1 - t) * (1 - t) * 8 / 3 : (t - 0.125f) * 4 / 3;
+    writeAngle(i, g.from + (g.to - g.from) * way);
+    if (t >= 1)
+      g.ms = 0;
+    else
+      going = true;
+  }
+  return going;
+}
+
+// Waits until every motor is where the move wants it.
+void settle() {
+  while (!stopping && !moveInterrupted && glide()) delayWithFace(5);
 }
 
 // Also after detachMotors().

@@ -39,7 +39,7 @@ const robot = {
   blocked: false,  // somebody else pressed STOP while this phone was driving
   stops: 0,
   place: [0, 0, 0, 1, 1, 1],  // x, y, direction, sure, number of the start, number of the map
-  tail: 0, life: 0, pan: 0, roof: 0, front: -1, grip: 0,
+  tail: 0, life: 0, pan: 0, roof: 0, front: -1, grip: 0, legs: 0,
   pin: localStorage.pin || '', away: localStorage.away == '1', errors: 0, canSave: true, every: +localStorage.every || 1000,
 };
 window.WebSocket = class {
@@ -58,8 +58,8 @@ window.WebSocket = class {
   locked() { return robot.pin.length == 4 && robot.away && !this.verified }
   answer(data) { if (this.readyState == 1) this.onmessage({ data }) }
   news() {
-    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front, grip } = robot;
-    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front, grip]
+    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front, grip, legs } = robot;
+    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front, grip, legs]
       .join('|'));
   }
   status() {
@@ -96,6 +96,7 @@ window.WebSocket = class {
     if (message[0] == 'o') robot.roof = +message[2];
     if (message[0] == 'D') robot.front = +message[2];
     if (message[0] == 'G') robot.grip = +message[2];
+    if (message[0] == 'L') robot.legs = +message[2];
     if (/^v -?\\d/.test(message)) robot.pan = +message.slice(2);
   }
   close() {
@@ -328,6 +329,53 @@ def test_stick(browser):
         check(f"{button} mouse button on the stick", bool(log) == moves, log)
         phone.page.mouse.up(button=button)
     phone.close("stick")
+
+
+def test_sideways(browser):
+    """The button in the corner: left and right walk sideways instead of turning."""
+    phone = Phone(browser)
+    page = phone.page
+    phone.finger("touchStart", "joystick", 0.95, 0.5)
+    phone.wait(300)
+    check("stick to the right: turns", set(phone.log(True)) == {"g 1.00 0.00 0"})
+    phone.lift()
+    phone.log()
+    check("sideways: the stick says turn", page.inner_text("#joystick").split().count("gira") == 2)
+    check(
+        "sideways: the button is in view",
+        phone.run("""(() => {
+      const b = document.getElementById('across').getBoundingClientRect();
+      return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest('#across') !== null })()"""),
+    )
+    page.tap("#across")
+    check("sideways: it moves nothing", phone.log() == [])
+    check("sideways: the stick says so", page.inner_text("#joystick").split().count("lato") == 2)
+    phone.finger("touchStart", "joystick", 0.95, 0.5)
+    phone.wait(300)
+    check("sideways: to the right without turning", set(phone.log(True)) == {"g 0.00 0.00 0 1.00"})
+    phone.lift()
+    phone.log()
+    phone.hold_stick()
+    check("sideways: straight ahead as always", set(phone.log(True)) == {"g 0.00 1.00 0"})
+    phone.lift()
+    page.tap("#across")
+    phone.finger("touchStart", "joystick", 0.05, 0.5)
+    phone.wait(300)
+    check("sideways off: turns again", phone.log(True)[-1:] == ["g -1.00 0.00 0"])
+    phone.lift()
+    phone.close("sideways")
+
+
+def test_thighs(browser):
+    phone = Phone(browser)
+    page = phone.page
+    page.tap("nav button:text-is('Opzioni')")
+    phone.wait(600)
+    page.tap("[data-legs='1']")
+    check("thighs: the robot is told", phone.log() == ["L 1"])
+    phone.wait(1200)
+    check("thighs: marked", page.get_attribute("[data-legs='1']", "class") == "on")
+    phone.close("thighs")
 
 
 def test_stop_both_ways(browser):
@@ -1539,6 +1587,8 @@ with sync_playwright() as p:
         run(test_pin, chrome, italian)
     for test in (
         test_stick,
+        test_sideways,
+        test_thighs,
         test_stop_both_ways,
         test_stop_always,
         test_stopped_elsewhere,
@@ -1548,6 +1598,7 @@ with sync_playwright() as p:
         test_what_it_does,
         test_new_parts,
         test_keys,
+        test_tiles,
         test_map,
         test_robot_drawing,
         test_page_left,

@@ -40,6 +40,7 @@ enum {
 float lookX = 0, lookY = 0;    // where the eyes look
 float leanNose = 0, leanSide = 0;  // see runLevel
 float driveX = 0, driveY = 0;  // -1..1: right is positive, forward is positive
+float driveAcross = 0;         // -1..1: walks sideways without turning, right is positive
 unsigned long lastDriveMs = 0;
 int light = 2;         // screen: 0 off, 1 low, 2 medium, 3 high
 int theme = 0;         // resting face: 0 raccoon, 1 boxing raccoon
@@ -51,6 +52,10 @@ float stepRate[4] = {0.8f, 1.7f, 2.8f, 1.4f}, stride[4] = {1, 1, 1, 1}, lift[4] 
 // Measured with the webcam on 28 December 2026. Whoever changes walkStep() measures them again.
 const float ROAD[][3] = {{0, 0, 0}, {0.8f, 7.0f, 7.0f}, {1.7f, 15.3f, 14.2f}, {2.8f, 22.3f, 20.5f},
                          {3.2f, 25.5f, 23.5f}};  // the last one is a guess
+// From the simulator, never measured on the floor: how much of that road it makes sideways, and with the thighs that are
+// 15 mm longer.
+const float ROAD_ACROSS = 0.75f, ROAD_LONG_LEGS = 1.18f;
+uint8_t longLegs = 0;  // message "L 1": thighs 15 mm longer than the original ones
 #include "place.h"
 #include "level.h"
 float holdAngle = 0.05f, holdRate = 0.003f;  // how hard it steers back to its heading, per degree and per degree/s
@@ -250,12 +255,12 @@ void releaseStick(uint8_t n) {
 
 bool advancedStick = false;  // the stick is an arrow of the advanced page, which has its own speed
 
-// x and y from -1 to 1; both zero = finger still down, but in the centre.
-void moveStick(uint8_t n, float x, float y, bool advanced) {
+// x, y and across from -1 to 1; all zero = finger still down, but in the centre.
+void moveStick(uint8_t n, float x, float y, float across, bool advanced) {
   if (millis() - stickMs[n] > STICK_FORGOTTEN_MS) stickBlocked[n] = false;
   stickMs[n] = millis();
   if (stickBlocked[n]) return;
-  if (!x && !y) {
+  if (!x && !y && !across) {
     wakeUp();
     recordInput();
     releaseStick(n);
@@ -269,6 +274,7 @@ void moveStick(uint8_t n, float x, float y, bool advanced) {
   advancedStick = advanced;
   driveX = constrain(x, -1.0f, 1.0f);
   driveY = constrain(y, -1.0f, 1.0f);
+  driveAcross = constrain(across, -1.0f, 1.0f);
   lastDriveMs = millis();
   if (currentCommand != "drive") {
     currentCommand = "drive";
@@ -356,13 +362,14 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
     restNow = true;
     return;
   }
-  // g x y stops: joystick; the third number, see stops above, can be missing. a x y stops: arrow of the advanced page.
+  // g x y stops across: joystick; the third number, see stops above, can be missing, and so can the fourth, which walks
+  // sideways. a x y stops: arrow of the advanced page.
   if (m[0] == 'g' || m[0] == 'a') {
-    float x, y;
+    float x, y, across = 0;
     unsigned known = stops;
-    int numbers = sscanf(m + 1, "%f %f %u", &x, &y, &known);
-    if (numbers >= (m[0] == 'a' ? 3 : 2) && isfinite(x) && isfinite(y) && known == stops)
-      moveStick(n, x, y, m[0] == 'a');
+    int numbers = sscanf(m + 1, "%f %f %u %f", &x, &y, &known, &across);
+    if (numbers >= (m[0] == 'a' ? 3 : 2) && isfinite(x) && isfinite(y) && isfinite(across) && known == stops)
+      moveStick(n, x, y, across, m[0] == 'a');
     return;  // a stick that does not count must not even keep the robot awake
   }
   if (onMapMessage(m)) return;  // from the PC, see place.h
@@ -459,6 +466,9 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
     gripMode = m[2] - '0';
     prefs.putInt("grip", gripMode);
     if (!gripMode) gripLimp();
+  } else if (m[0] == 'L' && (m[2] == '0' || m[2] == '1')) {  // which thighs are mounted
+    longLegs = m[2] - '0';
+    prefs.putInt("legs", longLegs);
   } else if (m[0] == 'K') {
     gripMessage(m);
   } else if (m[0] == 'v') {  // the camera that turns, see pan.h
@@ -587,15 +597,18 @@ unsigned long walkStartMs = 0;
 float walkFrom[8];  // angles at walkStartMs: the first 0.2 s go from there to the walk
 
 // Hip in degrees from straight sideways (45 = diagonal, as when it stands), knee in degrees from straight down.
-// turn: 0 straight on, 0.7 on the spot. Beyond 68 degrees the rear legs touch the frame.
-void legAngles(float phase, float side, float turn, bool front, int mode, float &hip, float &knee) {
+// turn: 0 straight on, 0.7 on the spot. aside: 0 straight on, 1 sideways; there the hips use all the room they have, from
+// 11 to 68 degrees: with those of the turn the robot would also turn a little. Beyond 68 degrees the rear legs touch the
+// frame.
+void legAngles(float phase, float side, float turn, float aside, bool front, int mode, float &hip, float &knee) {
   // Millimetres: from the paw to the hip axis with the leg straight down, from the knee to the paw.
-  const float ARM = 35.88f, SHIN = 47.3f, DEG = 57.29578f;
-  float centre = 34 + 16 * turn, room = 68 - centre;
-  float swing = constrain((23 + 16 * turn) * stride[mode] * side, -room, room);
+  const float ARM = longLegs ? 50.88f : 35.88f, SHIN = 47.3f, DEG = 57.29578f;
+  float more = 16 * turn + 5.5f * aside, centre = min(50.0f, 34 + more), room = 68 - centre;
+  float swing = constrain((23 + more) * stride[mode] * side, -room, room);
   hip = centre + swing * cosf(phase) * (front ? 1 : -1);
   float rest = ARM + SHIN * sinf((front ? 10.5f : 2.0f) / DEG);
-  float s = 0.85f * (1 - turn / 0.7f);  // how straight the paw goes: turning on the spot an arc is right
+  // How straight the paw goes: turning on the spot, and sideways, an arc is right.
+  float s = 0.85f * max(0.0f, 1 - turn / 0.7f - aside);
   float reach = rest * (1 - s + s / cosf(hip / DEG)) / (1 - s + s / cosf(centre / DEG));
   knee = asinf(constrain((reach - ARM) / SHIN, 0.0f, 0.95f)) * DEG;
   knee += powf(max(0.0f, -sinf(phase - 0.2513f)), 0.6f) * lift[mode];
@@ -603,15 +616,17 @@ void legAngles(float phase, float side, float turn, bool front, int mode, float 
 
 // left and right: stride on each side; +1/+1 forward, right +1 and left -1 = turns left on the spot.
 // reverse goes from 0 to 1 little by little: front and rear legs swap their work.
-void walkStep(float phase, float left, float right, float reverse, int mode) {
+// across: +1 walks to the right without turning. The two diagonals push opposite ways: ahead and back cancel out, what is
+// left goes sideways.
+void walkStep(float phase, float left, float right, float reverse, int mode, float across = 0) {
   const int HIP[4] = {R1, L2, L1, R2}, KNEE[4] = {R3, L4, L3, R4};  // diagonal A, then B half a step later
   const float REAR = 0.2827f;                                       // the rear paws are a little ahead
   float k = smooth((millis() - walkStartMs) / 200.0f), turn = min(0.7f, fabsf(left - right) / 2);
   for (int i = 0; i < 4; i++) {
     bool front = i == 0 || i == 2;
-    float side = i == 0 || i == 3 ? right : left, from = phase + (i < 2 ? 0 : PI), hip, knee, backHip, backKnee;
-    legAngles(from + (front ? 0 : REAR), side, turn, front, mode, hip, knee);
-    legAngles(from + (front ? REAR : 0), -side, turn, !front, mode, backHip, backKnee);
+    float side = constrain((i == 0 || i == 3 ? right : left) + (i < 2 ? -across : across), -1.0f, 1.0f), from = phase + (i < 2 ? 0 : PI), hip, knee, backHip, backKnee;
+    legAngles(from + (front ? 0 : REAR), side, turn, fabsf(across), front, mode, hip, knee);
+    legAngles(from + (front ? REAR : 0), -side, turn, fabsf(across), !front, mode, backHip, backKnee);
     hip += (backHip - hip) * reverse;
     knee += (backKnee - knee) * reverse;
     hip = 90 + (i < 2 ? hip : -hip);
@@ -658,7 +673,7 @@ bool keepGoing(const char *cmd) {
 //
 // Shared by all moves: between straight and curve the legs do not jump and do not start again from
 // standing still.
-float phase = 0, walkX = 0, walkY = 0, walkReverse = 0;
+float phase = 0, walkX = 0, walkY = 0, walkAcross = 0, walkReverse = 0;
 unsigned long heldMs = 0;  // since when the legs have been still in front of an obstacle, 0 = they are not
 
 template <typename F>
@@ -670,11 +685,19 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
   while (keepGoing(cmd)) {
     if (done()) return true;
     unsigned long now = millis();
-    float dt = min(0.05f, (now - last) / 1000.0f), tx = joystick ? driveX : fx, ty = joystick ? driveY : fy;
+    float dt = min(0.05f, (now - last) / 1000.0f), tx = joystick ? driveX : fx, ty = joystick ? driveY : fy,
+          across = joystick ? driveAcross : 0;
     last = now;
     lookX = tx;
     lookY = ty;
     if (joystick) steer(tx, ty);
+    if (fabsf(across) < 0.1f + 0.15f * fabsf(ty)) across = 0;
+    if (across) {  // both together are never more than one whole stride
+      float most = max(1.0f, fabsf(across) + fabsf(ty));
+      across /= most;
+      ty = fabsf(ty) < 0.1f + 0.15f * fabsf(across) ? 0 : ty / most;
+      lookX = across;
+    }
     // Something ahead: the legs stay where they are. Ending the step would take twice the road. The stick can still turn
     // and go back; a move that goes by itself gives up after a second.
     if (frontBlocks(ty)) {
@@ -688,7 +711,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     }
     if (heldMs) {  // on from where the legs are
       heldMs = 0;
-      x = y = walkReverse = 0;
+      x = y = walkAcross = walkReverse = 0;
       walkStartMs = now;
       for (int i = 0; i < 8; i++) walkFrom[i] = readAngle(i);
     }
@@ -696,7 +719,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     if ((roofMode || gripHolds()) && mode == 2) mode = 1;  // running with the camera is too much for the hips
     if (volts > 3 && volts < 7.0f) mode = 0;
     setEyes(mode == 2 ? EYES_RUN : EYES_DRIVE);
-    if (bodyOk && fabsf(tx) < 0.12f && fabsf(ty) > 0.1f) {  // keeps the heading with the gyroscope
+    if (bodyOk && fabsf(tx) < 0.12f && (fabsf(ty) > 0.1f || across)) {  // keeps the heading with the gyroscope
       if (headingFree && !straightSince) straightSince = now;
       if (headingFree) {
         dir = heading;
@@ -711,14 +734,15 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     float k = min(1.0f, dt * 7);
     x += (tx - x) * k;
     y += (ty - y) * k;
+    walkAcross += (across - walkAcross) * k;
     float rate = roofMode ? min(stepRate[mode], RATE_WITH_CAMERA) : stepRate[mode];
     if (gripHolds()) rate = min(rate, GRIP_RATE);
     phase += 2 * PI * rate * dt;
     if (phase > 2 * PI) phase -= 2 * PI;
     float left = constrain(y + x * 0.7f, -1.0f, 1.0f), right = constrain(y - x * 0.7f, -1.0f, 1.0f);
     walkReverse += constrain((left + right < -0.05f ? 1 : 0) - walkReverse, -dt * 5, dt * 5);  // in 0.2 s
-    walkStep(phase, left, right, walkReverse, mode);
-    trackWalk(dt, left, right, rate, stride[mode]);
+    walkStep(phase, left, right, walkReverse, mode, walkAcross);
+    trackWalk(dt, left, right, rate, stride[mode], walkAcross);
   }
   return false;
 }
@@ -726,7 +750,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
 bool getReady(const char *cmd) {
   if (!isStanding()) setEyes(EYES_DRIVE);
   if (!standFirst(cmd)) return false;
-  phase = walkX = walkY = walkReverse = 0;
+  phase = walkX = walkY = walkAcross = walkReverse = 0;
   heldMs = 0;
   walkStartMs = millis();
   for (int i = 0; i < 8; i++) walkFrom[i] = readAngle(i);
@@ -741,15 +765,15 @@ void walkFor(const char *cmd, unsigned long duration, float fx, float fy, int fi
   endMove();
 }
 
-// Turns until the heading is the wanted one, slowing down at the end. False if it does not get there in time or the
-// sensor disappears.
-bool turnTo(const char *cmd, float dir, unsigned long most = 9000, float close = 12) {
+// Turns until the heading is the wanted one: at the pace of the run while there is a lot to turn, then slowing down. False
+// if it does not get there in time or the sensor disappears.
+bool turnTo(const char *cmd, float dir, unsigned long most = 9000, float close = 12, bool fast = true) {
   unsigned long t0 = millis();
   if (volts > 3 && volts < 7.0f) most = most * 11 / 5;  // travel() takes the slow steps
   while (bodyOk && millis() - t0 < most) {
     float e = dir - heading;
     if (fabsf(e) < close) return true;
-    if (!travel(cmd, 1, NAN, false, e > 0 ? -constrain(e * 0.02f, 0.45f, 1.0f) : constrain(-e * 0.02f, 0.45f, 1.0f), 0,
+    if (!travel(cmd, fast && fabsf(e) > 80 ? 2 : 1, NAN, false, e > 0 ? -constrain(e * 0.02f, 0.45f, 1.0f) : constrain(-e * 0.02f, 0.45f, 1.0f), 0,
                 [&]() {
                   return !bodyOk || fabsf(dir - heading) < close || (dir - heading) * e < 0 || millis() - t0 > most ||
                          fabsf(dir - heading) < fabsf(e) * 0.5f;
@@ -780,7 +804,7 @@ void runTurns() {
     return;
   }
   float from = heading;
-  if (turnTo("turns", from + FIVE_TURNS, 60000, 5)) {
+  if (turnTo("turns", from + FIVE_TURNS, 60000, 5, false)) {
     turnsFrom = from;
     currentCommand = "";
   }
@@ -1046,6 +1070,7 @@ void startDrive() {
   lifeMode = constrain(prefs.getInt("life", 0), 0, 2);
   roofMode = constrain(prefs.getInt("roof", 0), 0, 1);
   gripMode = constrain(prefs.getInt("grip", 0), 0, 1);
+  longLegs = constrain(prefs.getInt("legs", 0), 0, 1);
   frontMode = constrain(prefs.getInt("front", 1), 0, 1);
   language = prefs.getInt("lang", 0);
   pin = prefs.getString("pin", "");
@@ -1171,7 +1196,7 @@ void sendNews() {
                "|" + String(floorf(volts * 100) / 100, 2) + "|" + String(lowPower ? 1 : 0) + "|" + String(theme) + "|" +
                String(language) + "|" + String(pin.length() ? 1 : 0) + "|" + String(stops) + placeNews() + "|" + String(tailMode) +
                "|" + String(lifeMode) + "|" + String((int)lroundf(panGoal)) + "|" + String(panOn ? 1 : 0) + "|" + String(roofMode) +
-               "|" + String(frontState()) + "|" + String(gripState());
+               "|" + String(frontState()) + "|" + String(gripState()) + "|" + String(longLegs);
     ws.broadcastTXT(s);
   }
 }

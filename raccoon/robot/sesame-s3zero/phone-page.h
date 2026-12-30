@@ -174,6 +174,14 @@ nav .on { color: var(--onText); background: var(--on) }
   box-shadow: inset 0 0 0 5px var(--cap), inset 0 0 0 7px #0000001c, 0 6px 0 #00000059;
 }
 .off #knob { background: var(--past); box-shadow: none }
+/* In the corner that the round stick leaves free: with it on, left and right walk sideways instead of turning. */
+#across {
+  position: absolute; right: 5px; bottom: 5px; width: calc(var(--stick) * .21); height: calc(var(--stick) * .21); min-height: 0; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--well); touch-action: none;
+}
+#across svg { width: 58%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round }
+.across #across { color: var(--text); background: var(--cap) }
+.across .turning, body:not(.across) .sideways { display: none }
 #posture { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; transition: opacity .15s }
 #posture button { border-radius: 26px 6px 6px 6px }
 #posture button + button { border-radius: 6px 26px 6px 6px }
@@ -386,6 +394,9 @@ nav .on { color: var(--onText); background: var(--on) }
       <p>To do once, it finds the way back better. First put the robot along a straight line, such as the one between two tiles.</p>
       <p>If it ends askew, straighten it with the stick. Then:</p>
       <button data-command="d" class="second">It is straight</button></div>
+    <div class="set"><h2>Thighs</h2><div class="choice">
+      <button data-legs="0">Short</button><button data-legs="1">Long, +15 mm</button></div>
+      <p>The ones mounted on the robot. With the wrong choice the map counts one road for another.</p></div>
     <div class="set"><h2>Camera</h2><div class="choice">
       <button data-camera="0">No</button><button data-camera="1">On the roof</button></div></div>
     <div class="set"><h2>Gripper</h2><div class="choice">
@@ -418,11 +429,14 @@ nav .on { color: var(--onText); background: var(--on) }
     <div id="joystick">
       <b style="left:50%;top:11%">forward</b>
       <b style="left:50%;top:89%">back</b>
-      <b style="left:15%;top:50%">turn</b>
-      <b style="left:85%;top:50%">turn</b>
+      <b class="turning" style="left:15%;top:50%">turn</b>
+      <b class="turning" style="left:85%;top:50%">turn</b>
+      <b class="sideways" style="left:15%;top:50%">aside</b>
+      <b class="sideways" style="left:85%;top:50%">aside</b>
       <div id="way"></div>
       <div id="knob"></div>
     </div>
+    <button id="across" aria-label="aside" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M3 12h18"/></svg></button>
   </div>
   <div id="side">
     <div id="posture">
@@ -546,6 +560,12 @@ const ITALIAN = {
   'It sees walls and what is right in front. Not stairs: keep it away from them.':
     'Vede i muri e quello che ha proprio davanti. Le scale no: tienilo lontano.',
   'Tail': 'Coda',
+  'aside': 'di lato',
+  'Thighs': 'Cosce',
+  'Short': 'Corte',
+  'Long, +15 mm': 'Lunghe, +15 mm',
+  'The ones mounted on the robot. With the wrong choice the map counts one road for another.':
+    'Quelle montate sul robot. Con la scelta sbagliata la mappa conta una strada per un\'altra.',
   'If I ask': 'Se chiedo',
   'By itself': 'Da sola',
   'After a fall it puts the robot back on its feet. Hands away when the screen says so.':
@@ -730,6 +750,7 @@ function setLanguage(value) {
   language = value == '1' ? 1 : 0;
   texts.forEach(([element, english]) => element.textContent = tr(ITALIAN[english], english));
   root.lang = tr('it', 'en');
+  $('across').setAttribute('aria-label', tr('di lato', 'aside'));
   markChoice('language', language);
   showPinState();
 }
@@ -897,7 +918,7 @@ function send(message) {
 // The line the robot sends once a second.
 function showNews(news) {
   const [command, dbm, robotGait, light, percent, volts, lowPower, theme, robotLanguage, robotHasPin, robotStops] = news;
-  const [robotTail, life, pan, , roof, front, grip] = news.slice(17);  // after the six of the map
+  const [robotTail, life, pan, , roof, front, grip, legs] = news.slice(17);  // after the six of the map
   const stopped = stops !== '' && stops !== robotStops;
   stops = robotStops;
   // The robot asks for the PIN before sending any news: news without the question means that it is not needed.
@@ -920,6 +941,7 @@ function showNews(news) {
   markChoice('tail', tail = robotTail);
   markChoice('life', life);
   markChoice('camera', roof);
+  markChoice('legs', legs);
   $('frontSet').hidden = !(front >= 0);  // only with the sensor
   markChoice('front', front > 0 ? 1 : 0);
   obstacle = front == 2;
@@ -1082,6 +1104,7 @@ setInterval(() => {
 const joystick = $('joystick'), knob = $('knob'), way = $('way');
 let pointer = null, touchedAt = 0, pushedAt = 0, x = 0, y = 0;  // pushedAt: 0 = the stick is in the centre
 let touchStops = '';  // the STOPs known when the finger went down: after another one the robot ignores this touch
+let across = false;  // left and right walk sideways instead of turning
 let gripX = 0, gripY = 0;  // where the thumb landed near the centre: there is its zero, no need to look for it
 
 function moveStick(event) {
@@ -1159,8 +1182,18 @@ joystick.onpointermove = event => {
 joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture = event => {
   if (event.pointerId === pointer) releaseStick();
 };
+// On the touch, as for the speed: the other thumb can be on the stick.
+$('across').onpointerdown = $('across').onclick = event => {
+  if (event.type == 'click' && event.detail) return;
+  across = !across;
+  body.classList.toggle('across', across);
+  $('across').setAttribute('aria-pressed', across);
+  if (navigator.vibrate) navigator.vibrate(8);
+};
 setInterval(() => {
-  if (pointer !== null) send(`g ${x.toFixed(2)} ${y.toFixed(2)} ${touchStops}`);
+  if (pointer === null) return;
+  const turn = across ? 0 : x, aside = across && x ? ' ' + x.toFixed(2) : '';
+  send(`g ${turn.toFixed(2)} ${y.toFixed(2)} ${touchStops}${aside}`);
 }, 120);
 // No news for too long: close, and connect() starts again. In low power the news comes every 5 s, so the short limit
 // counts from the touch.
@@ -1193,7 +1226,7 @@ for (const id of ['stop', 'pinStop']) {
   $(id).onclick = event => { if (!event.detail) stopRobot() };
 }
 // First letter of the message for each choice.
-for (const [name, letter] of [['light', 'l'], ['theme', 't'], ['language', 'i'], ['tail', 'u'], ['life', 'j'], ['camera', 'o'], ['front', 'D'], ['gripper', 'G']])
+for (const [name, letter] of [['light', 'l'], ['theme', 't'], ['language', 'i'], ['tail', 'u'], ['life', 'j'], ['camera', 'o'], ['front', 'D'], ['gripper', 'G'], ['legs', 'L']])
   document.querySelectorAll(`[data-${name}]`).forEach(button => button.onclick = () => {
     const value = button.dataset[name];
     send(letter + ' ' + value);
