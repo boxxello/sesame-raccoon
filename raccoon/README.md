@@ -31,10 +31,11 @@ is the original project: if you like the robot, give them the star.
 | **Stops in front of things**, 30 cm away. Turning and going back always work | VL53L0X or VL53L1X distance sensor, it finds out which one, on the wires of the display and of the balance sensor (I2C) | nothing changes |
 | **Tail** that helps it get up after a fall | servo, signal on pin 1 | leave it off, as it is at the start |
 | **Camera that turns**, from -80 to 80 degrees | servo, signal on pin 3 | leave it off |
+| **Gripper** that picks things up from the floor ([draft](gripper/)) | servo, signal on pin 44 | leave it off, as it is at the start |
 | **Life of its own:** small moves by itself, from the phone page | | |
 
-The first time, with the legs off the ground and the tail and the camera not mounted: check that both servos turn the right
-way. If not, change `TAIL_SIGN` in `tail.h` or `PAN_SIGN` in `pan.h`. If the middle is askew, `TAIL_ZERO` and `PAN_ZERO`.
+The first time, with the legs off the ground and the tail and the camera not mounted: check that the servos turn the right
+way. If not, change `TAIL_SIGN` in `tail.h`, `PAN_SIGN` in `pan.h` or `GRIP_SIGN` in `grip.h`. If the middle is askew, `TAIL_ZERO`, `PAN_ZERO` and `GRIP_ZERO`.
 
 ## Safety first
 

@@ -2325,6 +2325,136 @@ void noSensorAhead() {
     });
 }
 
+// ---- The gripper (grip.h)
+void gripper() {
+  static bool same;
+  static float pose[8];
+  auto isPose = [](const float *p) {
+    for (int i = 0; i < 8; i++)
+      if (fabsf(readAngle(i) - p[i]) > 1) return false;
+    return true;
+  };
+  trial("limp until somebody asks, and not there from the factory", [] {
+    say(500, "K o");
+    say(1000, "p pick");
+    then(1500, [] { check(!gripOn && !gripPulse && currentCommand == "", "it moves without being there"); });
+    say(2000, "G 1");
+    eachMs(2050, 5000, 20, [] { check(!gripPulse, "it moves by itself"); });
+    say(5100, "K o");
+    then(6500, [] { check(abs(gripPulse - 888) < 8 && gripState() == 2, "not open: " + std::to_string(gripPulse)); });
+    say(7000, "K c");
+    then(7300, [] { check(gripPulse > 900 && gripPulse < 2100, "it jumps"); });
+    then(8500, [] { check(gripPulse == 2117 && gripState() == 3, "not closed: " + std::to_string(gripPulse)); });
+    say(9000, "K");
+    then(9100, [] { check(!gripPulse && gripState() == 1, "it does not let go"); });
+    run(9200);
+  });
+  trial("the width it is told", [] {
+    gripMode = 1;
+    float before = 1e9;
+    for (int mm = 0; mm <= 84; mm++) {
+      float h = gripHornFor(mm);
+      check(h < before && h >= -40.5f && h <= 71.5f, "horn at " + std::to_string(mm) + " mm: " + std::to_string(h));
+      before = h;
+    }
+    for (const char *m : {"K nan", "K x", "K inf", "K ", "Ko", "K 500", "K -9"}) say(1000, m);
+    then(3000, [] { check(gripWidth >= 0 && gripWidth <= GRIP_WIDE && (!gripPulse || (gripPulse >= 880 && gripPulse <= 2120)), "nonsense counts"); });
+    run(3100);
+  });
+  trial("it pushes less once arrived, and lets go after two minutes", [] {
+    gripMode = 1;
+    say(1000, "K o");
+    say(3000, "K c");
+    then(3900, [] { check(!gripGentle, "gentle too early"); });
+    then(5000, [] { check(gripGentle && gripOn, "still at full strength"); });
+    then(122000, [] { check(gripOn, "it lets go too early"); });
+    then(125000, [] { check(!gripOn && !gripPulse, "the motor stays under load"); });
+    run(125100);
+  });
+  trial("picks up, carries, puts down", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    say(4000, "p pick");
+    then(5600, [=] { check(gripWidth == GRIP_WIDE, "closed while it goes down"); });
+    then(5900, [=] { check(isPose(PICK_LOW) && gripState() == 2, "not down with the fingers open"); });
+    then(6950, [=] { check(isPose(PICK_LOW) && gripPulse == 2117, "it gets up before it has closed"); });
+    then(9000, [=] { check(isPose(PICK_CARRY) && gripState() == 3 && currentCommand == "" && attached() == 8, "it does not carry"); });
+    say(9100, "m 2");
+    hold(9200, 13000, "0 -1");
+    eachMs(9500, 13000, 50, [] { check(gripState() == 3, "it drops it while walking"); });
+    say(15000, "p place");
+    then(16150, [=] { check(isPose(PICK_LOW) && gripState() == 3, "it opens in the air"); });
+    then(18600, [=] { check(standing() && gripState() == 2 && currentCommand == "", "it does not put it down"); });
+    run(18700);
+    check(world.biggestStep < 25, "the legs jump: " + std::to_string(world.biggestStep));
+  });
+  for (int t : {4200, 5000, 6300, 6900, 7800})
+    trial("STOP while it picks up, at " + std::to_string(t), [&] {
+      gripMode = 1;
+      say(1000, "p up");
+      say(4000, "p pick");
+      say(t, "s", 1);
+      eachMs(t + 60, t + 6000, 20, [] { check(!attached() && !gripPulse && currentCommand == "", "it goes on after the STOP"); });
+      run(t + 6100);
+    });
+  trial("another order while it picks up", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    say(4000, "p pick");
+    say(6300, "p cute");
+    then(6500, [] { check(currentCommand == "cute", "it does not listen: " + currentCommand); });
+    then(16000, [] { check(standing() && currentCommand == "", "it stays down: " + currentCommand); });
+    run(16100);
+  });
+  for (int t : {4300, 5300, 6300, 7300})
+    trial("the phone goes away while it picks up, at " + std::to_string(t), [&] {
+      gripMode = 1;
+      say(1000, "p up");
+      say(4000, "p pick");
+      leave(t);
+      then(t + 6000, [] { check(standing() && currentCommand == "", "it stays down: " + currentCommand); });
+      run(t + 6100);
+    });
+  trial("not the moves that push it into the floor", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    int t = 4000;
+    for (const char *m : {"bow", "pushup", "worm", "stretch", "race", "level", "demo", "box"}) {
+      say(t, std::string("p ") + m);
+      then(t + 200, [=] { check(currentCommand == "", std::string("it does it: ") + m); });
+      t += 300;
+    }
+    for (int i = 0; i < 60; i++) check(possible(somethingToDo().c_str()), "it would choose one of them by itself");
+    run(t + 100);
+  });
+  trial("its servo in front of the nose is not a wall", [&] {
+    gripMode = 1;
+    world.front = 30, world.frontIsL1X = false;
+    frontBegin();
+    hold(1000, 5000, "0 1");
+    same = true;
+    then(3000, [] { for (int i = 0; i < 8; i++) pose[i] = readAngle(i); });
+    eachMs(3100, 4900, 10, [] { for (int i = 0; i < 8; i++) same &= fabsf(readAngle(i) - pose[i]) < 0.01f; });
+    then(4950, [] { check(!same && frontState() == -1, "it does not walk"); });
+    run(7000);
+  });
+  trial("walks with the fingers narrow, slower while it holds", [] {
+    gripMode = 1;
+    say(500, "K o");
+    hold(2000, 6000, "0 1");
+    then(4000, [] { check(gripWidth == GRIP_WALK && gripState() == 2, "wide open among the legs: " + std::to_string(gripWidth)); });
+    run(8000);
+  });
+  trial("a fall opens it", [] {
+    gripMode = 1;
+    say(500, "K c");
+    say(1000, "p up");
+    then(6000, [] { world.tilt = 80; });
+    then(9000, [] { check(!gripOn && !gripPulse, "it still holds"); });
+    run(9100);
+  });
+}
+
 // ---- The camera that turns (pan.h)
 void cameraTurns() {
   static float worst;
@@ -2579,6 +2709,7 @@ int main(int n, char **v) {
                {"a wall ahead, L0X", [] { wallAhead(false); }},
                {"a wall ahead, L1X", [] { wallAhead(true); }},
                {"no distance sensor", noSensorAhead},
+               {"the gripper", gripper},
                {"the camera turns", cameraTurns}};
 
   for (auto &p : parts) {

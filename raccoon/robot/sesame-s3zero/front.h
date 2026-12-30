@@ -89,7 +89,9 @@ void checkFront() {
   frontClose = !frontClose;
 }
 
+extern uint8_t gripMode;  // grip.h
 // Something is ahead and the robot wants to go there.
-bool frontBlocks(float forward) { return frontMode && frontClose && forward > 0.1f; }
+// With the gripper mounted its servo is right in front of this sensor: it would see it for ever.
+bool frontBlocks(float forward) { return frontMode && !gripMode && frontClose && forward > 0.1f; }
 
-int frontState() { return !frontModel || frontMm < 0 ? -1 : !frontMode ? 0 : frontClose ? 2 : 1; }  // for the page
+int frontState() { return !frontModel || gripMode || frontMm < 0 ? -1 : !frontMode ? 0 : frontClose ? 2 : 1; }  // for the page

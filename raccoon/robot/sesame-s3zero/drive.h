@@ -64,11 +64,11 @@ const float FIVE_TURNS = 1800;  // degrees
 float turnsFrom = NAN;          // the heading before the five turns, if it has finished them
 const char MOVES[] =
     " up down sleep level stretch wag spin race square home box stand rest forward backward left right wave dance swim "
-    "point pushup bow cute freaky worm shake shrug dead crab turns getup something demo ";
+    "point pushup bow cute freaky worm shake shrug dead crab turns getup something demo pick place ";
 void tailLimp();  // tail.h
 bool canGetUp();
 void checkTail();
-extern uint8_t tailMode, lifeMode, roofMode;
+extern uint8_t tailMode, lifeMode, roofMode, gripMode;
 const float RATE_WITH_CAMERA = 1.7f;  // steps/s at most, whoever asks
 // In the simulator, with 110 g on the roof: the first two tip it over one time in seven, the others stall weak knees.
 const char NOT_WITH_CAMERA[] = " worm freaky wave box ";
@@ -77,6 +77,13 @@ String somethingToDo();  // life.h
 void checkLife();
 void panMessage(const char *m);  // pan.h
 void panLimp();
+void gripMessage(const char *m);  // grip.h
+void gripLimp();
+void checkGrip();
+bool gripHolds();
+int gripState();
+extern const char NOT_WITH_GRIPPER[];
+extern const float GRIP_RATE;
 void checkPan();
 extern float panAngle, panGoal;
 extern bool panOn;
@@ -177,6 +184,7 @@ void stopRobot() {
   currentCommand = "";
   detachMotors();
   panLimp();
+  gripLimp();
   for (int i = 0; i < WEBSOCKETS_SERVER_CLIENT_MAX; i++)
     if (stickMs[i] && millis() - stickMs[i] < STICK_FORGOTTEN_MS) stickBlocked[i] = true;
 }
@@ -212,9 +220,15 @@ bool startMotion(int who) {
   return true;
 }
 
+// Some moves would tip the robot over with a camera on its roof, or push the gripper into the floor.
+bool possible(const char *c) {
+  if (roofMode && inList(NOT_WITH_CAMERA, c)) return false;
+  return gripMode ? !inList(NOT_WITH_GRIPPER, c) : !inList(" pick place ", c);
+}
+
 bool startCommand(const String &asked, int who) {
   const String c = asked == "something" ? somethingToDo() : asked;
-  if (roofMode && inList(NOT_WITH_CAMERA, c.c_str())) return false;
+  if (!possible(c.c_str())) return false;
   if (c == "getup") {  // the only order for a robot that is not upright, see tail.h
     if (!canGetUp()) return false;
     driver = who;
@@ -418,6 +432,12 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
     roofMode = m[2] - '0';
     prefs.putInt("roof", roofMode);
     if (!roofMode) panLimp();
+  } else if (m[0] == 'G' && (m[2] == '0' || m[2] == '1')) {  // the gripper is there or not, see grip.h
+    gripMode = m[2] - '0';
+    prefs.putInt("grip", gripMode);
+    if (!gripMode) gripLimp();
+  } else if (m[0] == 'K') {
+    gripMessage(m);
   } else if (m[0] == 'v') {  // the camera that turns, see pan.h
     panMessage(m);
   } else if (m[0] == 'm' && m[2] >= '0' && m[2] <= '2')
@@ -650,7 +670,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
       for (int i = 0; i < 8; i++) walkFrom[i] = readAngle(i);
     }
     int mode = fixedMode >= 0 ? fixedMode : advancedStick ? 3 : gait;
-    if (roofMode && mode == 2) mode = 1;  // running with the camera is too much for the hips
+    if ((roofMode || gripHolds()) && mode == 2) mode = 1;  // running with the camera is too much for the hips
     if (volts > 3 && volts < 7.0f) mode = 0;
     setEyes(mode == 2 ? EYES_RUN : EYES_DRIVE);
     if (bodyOk && fabsf(tx) < 0.12f && fabsf(ty) > 0.1f) {  // keeps the heading with the gyroscope
@@ -669,6 +689,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     x += (tx - x) * k;
     y += (ty - y) * k;
     float rate = roofMode ? min(stepRate[mode], RATE_WITH_CAMERA) : stepRate[mode];
+    if (gripHolds()) rate = min(rate, GRIP_RATE);
     phase += 2 * PI * rate * dt;
     if (phase > 2 * PI) phase -= 2 * PI;
     float left = constrain(y + x * 0.7f, -1.0f, 1.0f), right = constrain(y - x * 0.7f, -1.0f, 1.0f);
@@ -942,6 +963,7 @@ bool themeRestFace(const String &n) {
 #include "tail.h"
 #include "life.h"
 #include "pan.h"
+#include "grip.h"
 
 bool runDriveCommand(const String &c) {  // true if the command belongs to this file
   if (c == "drive")
@@ -976,6 +998,10 @@ bool runDriveCommand(const String &c) {  // true if the command belongs to this 
     runBoxing();
   else if (c == "getup")
     runGetUp();
+  else if (c == "pick")
+    runPick();
+  else if (c == "place")
+    runPlace();
   else if (c == "alone")
     runAlone();
   else if (c == "demo")
@@ -996,6 +1022,7 @@ void startDrive() {
   tailMode = constrain(prefs.getInt("tail", 0), 0, 2);
   lifeMode = constrain(prefs.getInt("life", 0), 0, 2);
   roofMode = constrain(prefs.getInt("roof", 0), 0, 1);
+  gripMode = constrain(prefs.getInt("grip", 0), 0, 1);
   frontMode = constrain(prefs.getInt("front", 1), 0, 1);
   language = prefs.getInt("lang", 0);
   pin = prefs.getString("pin", "");
@@ -1079,6 +1106,7 @@ void updateDrive() {
   checkTail();
   checkLife();
   checkPan();
+  checkGrip();
   checkPlace();
   updateWifiSetup();  // here and not in loop(): the network must come back during a long move too
   sendNews();
@@ -1114,7 +1142,7 @@ void sendNews() {
                "|" + String(floorf(volts * 100) / 100, 2) + "|" + String(lowPower ? 1 : 0) + "|" + String(theme) + "|" +
                String(language) + "|" + String(pin.length() ? 1 : 0) + "|" + String(stops) + placeNews() + "|" + String(tailMode) +
                "|" + String(lifeMode) + "|" + String((int)lroundf(panGoal)) + "|" + String(panOn ? 1 : 0) + "|" + String(roofMode) +
-               "|" + String(frontState());
+               "|" + String(frontState()) + "|" + String(gripState());
     ws.broadcastTXT(s);
   }
 }

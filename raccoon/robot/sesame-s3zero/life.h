@@ -74,12 +74,12 @@ void runAlone() {
 // "p something": one of the moves that stay on the spot, never the same twice in a row.
 String somethingToDo() {
   static const char *const LIST[] = {"stretch", "wag", "bow", "cute", "shrug", "point", "shake", "wave"};
-  const int N = sizeof LIST / sizeof *LIST - (roofMode ? 1 : 0);  // no wave with the camera
-  static int last = N;
-  int i = random(0, last < N ? N - 1 : N);
-  if (i >= last) i++;
-  last = i;
-  return LIST[i];
+  static const char *last = "";
+  const char *can[sizeof LIST / sizeof *LIST];
+  int n = 0;
+  for (const char *move : LIST)
+    if (move != last && possible(move)) can[n++] = move;
+  return last = can[random(0, n)];
 }
 
 // "p demo": half a minute for the friends.

@@ -36,7 +36,7 @@ const robot = {
   blocked: false,  // somebody else pressed STOP while this phone was driving
   stops: 0,
   place: [0, 0, 0, 1, 1, 1],  // x, y, direction, sure, number of the start, number of the map
-  tail: 0, life: 0, pan: 0, roof: 0, front: -1,
+  tail: 0, life: 0, pan: 0, roof: 0, front: -1, grip: 0,
   pin: localStorage.pin || '', away: localStorage.away == '1', errors: 0, canSave: true, every: +localStorage.every || 1000,
 };
 window.WebSocket = class {
@@ -55,8 +55,8 @@ window.WebSocket = class {
   locked() { return robot.pin.length == 4 && robot.away && !this.verified }
   answer(data) { if (this.readyState == 1) this.onmessage({ data }) }
   news() {
-    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front } = robot;
-    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front]
+    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front, grip } = robot;
+    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front, grip]
       .join('|'));
   }
   status() {
@@ -91,6 +91,7 @@ window.WebSocket = class {
     if (message[0] == 'j') robot.life = +message[2];
     if (message[0] == 'o') robot.roof = +message[2];
     if (message[0] == 'D') robot.front = +message[2];
+    if (message[0] == 'G') robot.grip = +message[2];
     if (/^v -?\\d/.test(message)) robot.pan = +message.slice(2);
   }
   close() {
@@ -535,9 +536,9 @@ def test_stop_in_view(browser):
 # What can be ordered with a button: nothing gets lost when the page changes.
 ORDERS = """p up|p down|p home|h|z|c|p turns|d|p level|p race|p box|p wag|p stretch|p spin|p square|p sleep|p wave|p dance
 |p bow|p point|p pushup|p shake|p cute|p shrug|p swim|p worm|p crab|f happy|f love|f surprised|f sad|f angry|f sleepy
-|f curious|f wink|f confused|f normal|p something|p demo|p getup|v s|v 0""".replace("\n", "").split(
-    "|"
-)
+|f curious|f wink|f confused|f normal|p something|p demo|p getup|v s|v 0|p pick|p place|K o|K c""".replace(
+    "\n", ""
+).split("|")
 
 
 def test_pages(browser):
@@ -740,6 +741,25 @@ def test_new_parts(browser):
     )
     phone.run("document.querySelector('[data-front=\"0\"]').click()")
     check("obstacles: the robot is told", phone.log()[-1:] == ["D 0"])
+    check(
+        "gripper: not there from the factory",
+        phone.run("document.getElementById('gripper').hidden"),
+    )
+    phone.run("robot.command = ''; document.querySelector('[data-gripper=\"1\"]').click()")
+    check("gripper: the robot is told", phone.log()[-1:] == ["G 1"])
+    phone.run("socketNow().news()")
+    check("gripper: its buttons", phone.run("!document.getElementById('gripper').hidden"))
+    check(
+        "gripper: no move that pushes it into the floor",
+        phone.run(
+            "['bow', 'pushup', 'race', 'worm'].every(m => buttonOf(m).hidden) && !buttonOf('cute').hidden"
+        ),
+    )
+    for order in ("K o", "K c"):
+        phone.run(f"document.querySelector('[data-command=\"{order}\"]').click()")
+        check(f"gripper: {order}", phone.log()[-1:] == [order])
+    phone.run("document.querySelector('[data-command=\"p pick\"]').click()")
+    check("gripper: pick up", phone.log()[-1:][0].startswith("p pick"))
     phone.close("new parts")
 
 

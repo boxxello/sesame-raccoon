@@ -9,16 +9,17 @@ struct ServoPwm {
 #ifdef SERVO_MCPWM
   mcpwm_cmpr_handle_t compare = nullptr;
   mcpwm_gen_handle_t output = nullptr;
+  mcpwm_timer_handle_t timer = nullptr;
 
   bool begin(int pin) {
     if (output) return true;
-    mcpwm_timer_handle_t timer = nullptr;
     mcpwm_oper_handle_t oper = nullptr;
     mcpwm_timer_config_t t = {};
     t.clk_src = MCPWM_TIMER_CLK_SRC_DEFAULT;
     t.resolution_hz = 1000000;  // 1 tick = 1 us
     t.count_mode = MCPWM_TIMER_COUNT_MODE_UP;
     t.period_ticks = 20000;
+    t.flags.update_period_on_empty = true;
     mcpwm_operator_config_t o = {};
     mcpwm_comparator_config_t c = {};
     c.flags.update_cmp_on_tez = true;  // a new angle starts with the next pulse, never half a pulse
@@ -45,8 +46,14 @@ struct ServoPwm {
     if (us) mcpwm_comparator_set_compare_value(compare, us);
     mcpwm_generator_set_force_level(output, us ? -1 : 0, true);
   }
+
+  void sparse(bool yes) {  // a pulse every 60 ms and not every 20: it pushes less
+    if (output && yes != few && mcpwm_timer_set_period(timer, yes ? 60000 : 20000) == ESP_OK) few = yes;
+  }
+  bool few = false;
 #else  // on the PC
   bool begin(int) { return true; }
   void send(int) {}
+  void sparse(bool) {}
 #endif
 };
