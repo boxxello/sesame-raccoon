@@ -34,7 +34,7 @@ the top). The program also checks that nothing touches, from closed to 64 mm ope
 2. Servo into the frame from above, shaft down and **towards the left side of the robot**. Two M2x6 through the ears.
 3. Right crank on its axle, washer, M2x10 from below. It must turn freely.
 4. The two arms on the outer posts, M2x10. The fingers on cranks and arms, M2x8. Do not tighten: these screws are hinges.
-5. Turn the servo to its middle from the phone (`K 37`, see below), hold the fingers **37 mm apart**, push the left crank on
+5. Turn the servo to its middle with the message `K 37`, hold the fingers **37 mm apart**, push the left crank on
    the shaft with the teeth in step with the other one, then the screw of the servo, from below.
 6. Wind a rubber band around each finger, in the notches. Bare plastic slips.
 
@@ -53,9 +53,15 @@ pens, more than 60 g. Not: bottles, glasses, anything wider than 60 mm.
 
 ## Program
 
-Not on this branch yet: it is in the draft [pull request 2](https://github.com/boxxello/sesame-raccoon/pull/2), never tried
-on a real robot. When you write your own: close only while the legs stand still, let STOP free the gripper too, and stop
-pushing once it holds, or the motor stays under load and gets hot.
+In [`grip.h`](../robot/sesame-s3zero/grip.h), tried only on a PC. Signal of the servo on **pin 44**, 5 V and ground as for the
+other servos. On the phone: **Settings > Gripper > Under the nose**, then **Moves**: *Pick up* (it opens, lies down, closes and
+stands up), *Put down*, *Open*, *Close*. If it opens when it should close, change `GRIP_SIGN`.
+
+- STOP, a fall and the power-on leave it limp: it lets go of what it holds.
+- Once closed it gets a third of the pulses, to push less, and after two minutes it lets go. How hard it really pushes, and
+  how hot the servo gets, is still to be measured: **the first times keep a finger on the servo, not between the fingers.**
+- While it holds something the robot does not run. The moves that in the simulation push it into the floor are switched off.
+- With the gripper mounted the robot does not stop in front of things: its servo hides the distance sensor of the nose.
 
 ## Licence
 
