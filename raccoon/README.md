@@ -21,7 +21,7 @@ is the original project: if you like the robot, give them the star.
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
 | [`gripper/`](gripper/) | **Draft, never printed:** two fingers under the nose, moved by one MG90S |
 
-## This branch: sideways like a crab, a faster run, and parts that are still drafts
+## New: sideways like a crab, a faster run, and parts that are still drafts
 
 **Tried on a real robot** on 30 December 2026, and measured with a webcam on a tiled floor:
 
