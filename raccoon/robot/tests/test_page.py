@@ -7,6 +7,7 @@ Usage: test_page.py [main|advanced] [phone-page.h]      without main or advanced
 Needs playwright and Google Chrome.
 """
 
+import hashlib
 import os
 import re
 import sys
@@ -27,6 +28,8 @@ ADVANCED_HTML = re.search(r"rawliteral\((.*)\)rawliteral", Path(ADVANCED).read_t
     1
 )
 MAIN_PASSWORD = "main password, " + "x" * 48 + " "  # 64 characters, the longest the robot stores
+NUMBER = "0123456789abcdef"  # the one that the robot sends with its question
+PROOF = "=" + hashlib.sha256(f"{NUMBER}:{MAIN_PASSWORD}".encode()).hexdigest()
 
 # Same rules as onDriveMessage() in drive.h. LOG = messages received by the robot.
 FAKE_ROBOT = """<script>
@@ -48,7 +51,7 @@ window.WebSocket = class {
     setTimeout(() => {
       this.readyState = 1;
       this.onopen();
-      if (this.locked()) this.answer('#1');
+      if (this.locked()) this.answer('#1 %s');
       this.status();
     }, 20);
   }
@@ -70,9 +73,10 @@ window.WebSocket = class {
       const key = message.slice(2), right = key == robot.pin || key == '%s';
       this.verified = robot.errors < 5 && right;
       if (!right) robot.errors++;
-      return this.answer(!this.locked() ? '#0' : robot.errors >= 5 ? '#3' : '#2');
+      return this.answer(!this.locked() ? '#0' : (robot.errors >= 5 ? '#3 ' : '#2 ') + '%s');
     }
-    if (this.locked() && message[0] != 's') return this.answer('#1');
+    if (this.locked() && message[0] != 's') return this.answer('#1 %s');
+    if (message[0] == 'N') return this.answer(robot.canSave ? '#6' : '#7');
     if ('rs'.includes(message[0])) robot.command = '', robot.blocked = false;
     if (message[0] == 's') robot.stops++, this.news();
     const [, x, y, stops] = message.split(' ');
@@ -131,7 +135,9 @@ class Phone:
         self.map_js = MAP_JS  # None: the script does not arrive
         self.body = {"sensor": True, "tilt": 0}  # the answer of /body
         self.html = HTML.replace(
-            "<script>", FAKE_ROBOT % (0 if italian else 1, MAIN_PASSWORD) + "<script>", 1
+            "<script>",
+            FAKE_ROBOT % (0 if italian else 1, NUMBER, PROOF, NUMBER, NUMBER) + "<script>",
+            1,
         )
         self.page.route("**/*", self.serve)
         self.open()
@@ -1041,8 +1047,42 @@ def test_pin(browser, italian):
     page.locator("#pinInput").press_sequentially(MAIN_PASSWORD)
     page.click("#pinEnter")
     phone.wait(50)
-    check(name + "a main password of 64 characters opens", not phone.locked(), phone.log())
+    log = phone.log()
+    check(name + "a main password of 64 characters opens", not phone.locked(), log)
+    check(
+        name + "only its proof travels",
+        f"n {PROOF}" in log and not any("main" in m for m in log),
+        log,
+    )
     check(name + "the main password is not kept", "main" not in phone.cookie())
+    for text in ("", "a", "è" * 40, "x" * 55, "x" * 56, "x" * 64, "x" * 200):
+        right = hashlib.sha256(text.encode()).hexdigest()
+        check(name + f"sha256 of {len(text)} letters", phone.run(f"sha256({text!r})") == right)
+
+    # The password of the robot's own Wi-Fi.
+    phone.away()
+    for typed, sent in (
+        ("short", []),
+        ("with a space", []),
+        ("new-password", ["N new-password"]),
+        ("", ["N -"]),
+    ):
+        phone.log()
+        phone.run(
+            f"document.getElementById('ownWifi').value = {typed!r}; document.getElementById('saveOwnWifi').click()"
+        )
+        phone.wait(50)
+        log = [m for m in phone.log() if m[0] == "N"]
+        good = (
+            ("Salvata" if italian else "Saved")
+            if sent
+            else ("Non salvata" if italian else "Not saved")
+        )
+        check(
+            name + f"own Wi-Fi, {typed!r}",
+            log == sent and phone.text("ownWifiText").startswith(good),
+            log,
+        )
 
     phone.away("4826")
     phone.run("robot.away = false; socketNow().close()")

@@ -10,6 +10,7 @@
 #include <ESPmDNS.h>
 #include <Update.h>
 #include <Preferences.h>
+#include <SHA2Builder.h>
 #include <Wire.h>
 #include <VL53L0X.h>
 #include <VL53L1X.h>
@@ -382,6 +383,10 @@ void startOta() {
 }
 
 // putString() answers 0 both for an error and for an empty text: reading it again is the only sure way.
+// The password of the robot's own network: the one chosen on the phone page, or the factory one.
+bool ownPasswordChosen() { return prefs.getString("ap", "").length() >= 8; }
+String ownWifiPassword() { return ownPasswordChosen() ? prefs.getString("ap", "") : String(AP_PASS); }
+
 bool saveText(const char *key, const String &text) {
   prefs.putString(key, text);
   return prefs.getString(key, "?") == text;
@@ -483,8 +488,18 @@ bool tooManyErrors() {
   return pinErrors >= 5;
 }
 
+// The main password never travels: the robot sends a number that it uses once, and the phone answers with the
+// SHA-256 of "number:password".
+bool provesMainPassword(const String &proof, const String &number) {
+  if (otaKey.length() < 12 || !number.length()) return false;
+  SHA256Builder sha;
+  sha.begin();
+  sha.add(number + ":" + otaKey);
+  sha.calculate();
+  return proof == sha.toString();
+}
+
 bool checkKey(const String &k) {
-  if (otaKey.length() >= 12 && k == otaKey) return true;
   if (tooManyErrors()) return false;
   if (k == pin) return true;
   // The same wrong key again is a phone that remembers an old PIN and sends it with every request: it is one error.
@@ -837,7 +852,7 @@ void announceNetwork(const String& ssid) {
 
 // OLED scroll text for AP-only operation (no station connection).
 void setApOnlyInfoText() {
-  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + String(AP_PASS) +
+  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + (ownPasswordChosen() ? String(tr("la tua", "yours")) : String(AP_PASS)) +
                  "  |  IP: " + WiFi.softAPIP().toString() + "  |  Captive Portal will auto-open!  |  ";
 }
 
@@ -920,7 +935,7 @@ void updateWifiSetup() {
       // Home network lost: turns its own back on.
       if (!live && !apOn) {
         WiFi.mode(WIFI_AP_STA);
-        WiFi.softAP(AP_SSID, AP_PASS);
+        WiFi.softAP(AP_SSID, ownWifiPassword().c_str());
         dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
         apOn = true;
         setApOnlyInfoText();
@@ -1127,7 +1142,8 @@ void setup() {
   }
   
   // --- ACCESS POINT CONFIGURATION ---
-  WiFi.softAP(AP_SSID, AP_PASS);
+  prefs.begin("sesame", false);
+  WiFi.softAP(AP_SSID, ownWifiPassword().c_str());
   IPAddress myIP = WiFi.softAPIP();
   
   Serial.print("AP Created. IP: ");
@@ -1150,7 +1166,6 @@ void setup() {
   // This redirects ALL domain requests to the ESP32's IP
   dnsServer.start(DNS_PORT, "*", myIP);
 
-  prefs.begin("sesame", false);
   homeSsid = prefs.getString("ssid", "");
   homePass = prefs.getString("pass", "");
   if (homeSsid.length() > 0) joinHomeWifi();

@@ -403,6 +403,9 @@ nav .on { color: var(--onText); background: var(--on) }
     <div class="set"><h2>PIN</h2><div class="row">
       <input id="newPin" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN"><button id="savePin"></button></div>
       <p>Phones on your saved home Wi-Fi are not asked for it.</p></div>
+    <div class="set"><h2>The robot's own Wi-Fi</h2><div class="row">
+      <input id="ownWifi" type="text" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password"><button id="saveOwnWifi">Save</button></div>
+      <p id="ownWifiText">Until you change it the password is 12345678, and everybody nearby can get in. Save it empty to go back to that one.</p></div>
     <a href="/advanced">Advanced settings and Wi-Fi</a>
   </section>
 </main>
@@ -443,6 +446,10 @@ const ITALIAN = {
   'Enter': 'Entra',
   'Clear': 'Cancella',
   'I forgot the PIN: use the main password': 'Ho dimenticato il PIN: uso la password principale',
+  'The robot\'s own Wi-Fi': 'Rete Wi-Fi del robot',
+  'Save': 'Salva',
+  'Until you change it the password is 12345678, and everybody nearby can get in. Save it empty to go back to that one.':
+    'Finché non la cambi la password è 12345678, e chiunque sia vicino può entrare. Salva il campo vuoto per tornare a quella.',
   'Stand up': 'Alzati',
   'Sit down': 'Siediti',
   'forward': 'avanti',
@@ -727,12 +734,13 @@ function setLanguage(value) {
 }
 
 // ---- PIN ----
-let hasPin = 0, sentKey = '', triedSavedPin = 0, pinAsked = 0;
+let hasPin = 0, sentKey = '', triedSavedPin = 0, pinAsked = 0, robotNumber = '';
 let newPin = null, notSaved = 0;  // PIN sent to the robot ('' = none), waiting for its answer
 const savedPin = () => (document.cookie.match(/(?:^|; )pin=(\d{4})(?:;|$)/) || [])[1] || '';
 const keepPin = pin => document.cookie = `pin=${pin};path=/;max-age=${pin ? 31536000 : 0};SameSite=Lax`;
 
 function showPinState() {
+  $('ownWifi').placeholder = tr('Password nuova', 'New password');
   const typed = $('newPin').value;
   $('newPin').placeholder = hasPin ? tr('PIN attivo', 'PIN is on') : tr('4 numeri', '4 digits');
   $('savePin').textContent =
@@ -754,8 +762,41 @@ function endSaving(stored) {
   showPinState();
 }
 
-// Answers of the robot: #0 open, #1 PIN needed, #2 wrong, #3 too many errors, #4 new PIN stored, #5 not stored.
-function onPinReply(code) {
+// SHA-256. The one of the browser does not work on pages without https, like this one.
+function sha256(text) {
+  const bytes = [...new TextEncoder().encode(text)], bits = bytes.length * 8, K = [], H = [];
+  const turn = (x, n) => x >>> n | x << 32 - n, decimals = x => (x - Math.floor(x)) * 2 ** 32 | 0;
+  for (let n = 2; K.length < 64; n++) {
+    let prime = true;
+    for (let d = 2; d * d <= n; d++) prime = prime && n % d > 0;
+    if (!prime) continue;
+    if (H.length < 8) H.push(decimals(Math.sqrt(n)));
+    K.push(decimals(Math.cbrt(n)));
+  }
+  bytes.push(128);
+  while (bytes.length % 64 != 56) bytes.push(0);
+  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bits / 2 ** (8 * i)) & 255);
+  for (let at = 0; at < bytes.length; at += 64) {
+    const w = [];
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const j = at + 4 * i, x = w[i - 15], y = w[i - 2];
+      w[i] = i < 16 ? bytes[j] << 24 | bytes[j + 1] << 16 | bytes[j + 2] << 8 | bytes[j + 3] :
+        w[i - 16] + (turn(x, 7) ^ turn(x, 18) ^ x >>> 3) + w[i - 7] + (turn(y, 17) ^ turn(y, 19) ^ y >>> 10) | 0;
+      const t = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] | 0;
+      const u = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+      [a, b, c, d, e, f, g, h] = [t + u | 0, a, b, c, d + t | 0, e, f, g];
+    }
+    [a, b, c, d, e, f, g, h].forEach((value, i) => H[i] = H[i] + value | 0);
+  }
+  return H.map(value => (value >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+// Answers of the robot: #0 open, #1 PIN needed, #2 wrong, #3 too many errors, #4 new PIN stored, #5 not stored,
+// #6 and #7 the same for the password of its Wi-Fi. After 1, 2, 3 there is the number for the main password.
+function onPinReply(code, number) {
+  if (code > '5') return showOwnWifi(code == '6');
+  if (number) robotNumber = number;
   endSaving(code == '4');
   if (code > '3') return;
   pinAsked = code != '0';
@@ -792,8 +833,20 @@ $('savePin').onclick = () => {
 };
 $('pinEnter').onclick = () => {
   sentKey = $('pinInput').value;
-  if (sentKey) send('n ' + sentKey);
+  if (sentKey) send('n ' + (/^\d{4}$/.test(sentKey) ? sentKey : '=' + sha256(robotNumber + ':' + sentKey)));
 };
+$('saveOwnWifi').onclick = () => {
+  const typed = $('ownWifi').value;
+  if (!/^([!-~]{8,63})?$/.test(typed) || !send('N ' + (typed || '-'))) showOwnWifi(false);  // empty = the factory one
+};
+function showOwnWifi(stored) {
+  $('ownWifiText').textContent = stored ?
+    tr('Salvata: vale dalla prossima accensione. Scrivila da qualche parte.',
+      'Saved: it counts from the next time you switch the robot on. Write it down.') :
+    tr('Non salvata: almeno 8 lettere o numeri, senza spazi e accenti.',
+      'Not saved: at least 8 letters or numbers, no spaces or accents.');
+  if (stored) $('ownWifi').value = '';
+}
 $('pinInput').onkeydown = event => {
   if (event.key == 'Enter') $('pinEnter').onclick();
 };
@@ -828,7 +881,7 @@ function connect() {
   };
   socket.onmessage = event => {
     lastNews = Date.now();
-    if (event.data[0] == '#') return onPinReply(event.data[1]);
+    if (event.data[0] == '#') return onPinReply(event.data[1], event.data.slice(3));
     showNews(event.data.split('|'));
   };
   socket.onclose = () => {
