@@ -314,6 +314,22 @@ void testOwnPassword() {
           wifiInfoText.find(now) != std::string::npos && ws.reply.find(now) == std::string::npos);
     before = now;
   }
+  // /screen gives the picture of the screen to everybody on the network.
+  enter(0, OWN);
+  say(0, "n 4826");
+  wait(1000);
+  check("own Wi-Fi: it scrolls on the screen", display.topLine.find(before) != std::string::npos);
+  check("own Wi-Fi: no picture meanwhile", server.request("/screen") == 409);
+  for (int way = 0; way < 3; way++) {
+    showWifiInfoNow();
+    wait(1000);
+    bool was = display.topLine.find(before) != std::string::npos;
+    if (way == 0) recordInput();
+    if (way == 1) showText("HELLO", 2);
+    if (way == 2) setEyes(EYES_HAPPY);
+    check("own Wi-Fi: the picture comes back without it, " + std::to_string(way),
+          was && server.request("/screen") == 200 && display.topLine.find(before) == std::string::npos);
+  }
   setup();
   check("own Wi-Fi: after the power-on", WiFi.ownPassword == before && wifiInfoText.find(before) != std::string::npos);
   check("own Wi-Fi: back to the factory one",

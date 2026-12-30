@@ -243,6 +243,7 @@ void handleSetSettings();
 void handleGetStatus();
 void handleApiCommand();
 void updateWifiInfoScroll();
+void hideWifiInfo();
 void recordInput();
 void writeAngle(uint8_t ch, float ang);
 float readAngle(uint8_t ch);
@@ -869,7 +870,7 @@ void setApOnlyInfoText() {
 void showWifiInfoNow() {
   firstInputReceived = false;
   lastInputTime = millis() - 30000;  // make the idle check pass immediately
-  showingWifiInfo = false;           // let updateWifiInfoScroll re-init scroll state
+  hideWifiInfo();           // let updateWifiInfoScroll re-init scroll state
 }
 
 // true = a password of its own, false = back to the factory one. It counts from the next power-on.
@@ -1170,7 +1171,7 @@ void setup() {
   // Initialize input tracking
   lastInputTime = millis();
   firstInputReceived = false;
-  showingWifiInfo = false;
+  hideWifiInfo();
 
   // Start DNS Server for Captive Portal
   // This redirects ALL domain requests to the ESP32's IP
@@ -1627,7 +1628,7 @@ float readAngle(uint8_t ch) {
 bool dancePause(int seconds) {
   unsigned long t0 = millis();
   int last = -1;
-  showingWifiInfo = false;
+  hideWifiInfo();
   setFaceWithMode("idle", FACE_ANIM_BOOMERANG);
   while (currentCommand == "dance") {
     int r = seconds - (int)((millis() - t0) / 1000);
@@ -1674,11 +1675,18 @@ bool pressingCheck(String cmd, int ms) {
   return true;
 }
 
+// The line can hold the password of the robot's own Wi-Fi, and /screen gives the picture to whoever asks: it goes away
+// from the memory of the screen together with the flag.
+void hideWifiInfo() {
+  if (showingWifiInfo) display.fillRect(0, 0, 128, 10, SSD1306_BLACK);
+  showingWifiInfo = false;
+}
+
 void recordInput() {
   lastInputTime = millis();
   if (!firstInputReceived) {
     firstInputReceived = true;
-    showingWifiInfo = false;
+    hideWifiInfo();
   }
 }
 
@@ -1686,7 +1694,7 @@ void updateWifiInfoScroll() {
   // Don't show WiFi info if first input has been received
   if (firstInputReceived) {
     if (showingWifiInfo) {
-      showingWifiInfo = false;
+      hideWifiInfo();
       // Restore the current face
       if (raccoonOn) drawRaccoon();
       else if (eyeMode) updateEyes();

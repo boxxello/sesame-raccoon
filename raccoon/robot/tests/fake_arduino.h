@@ -501,11 +501,11 @@ struct Adafruit_SSD1306 {
 
   void display() { delay(world.busStuck ? 12 * Wire.timeOut : 25); }  // 1024 bytes at 400 kHz, in 12 transfers
 
-  void clearDisplay() { world.face = ""; }
+  void clearDisplay() { world.face = topLine = ""; }
 
-  void print(const char *text) { world.face = text; }
+  void print(const char *text) { world.face = topLine = text; }
 
-  void print(const String &text) { world.face = text; }
+  void print(const String &text) { world.face = topLine = text; }
 
   void print(int n) { world.face = std::to_string(n); }
 
@@ -514,7 +514,11 @@ struct Adafruit_SSD1306 {
 
   void drawBitmap(int, int, const uint8_t *drawing, int, int, int) { world.picture = drawing; }
 
-  void fillRect(int, int, int, int, int) {}
+  std::string topLine;  // the scrolling line, as long as it is in the memory of the screen
+
+  void fillRect(int, int y, int, int, int) {
+    if (!y) topLine = "";
+  }
 
   void fillScreen(int) {}
 

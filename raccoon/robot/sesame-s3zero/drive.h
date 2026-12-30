@@ -949,8 +949,13 @@ void startDrive() {
   setupBattery();
   compassScale = prefs.getFloat("compass", 1);
   // What the screen shows now, 128 x 64 dots.
-  server.on("/screen",
-            []() { server.send_P(200, "application/octet-stream", (const char *)display.getBuffer(), 1024); });
+  server.on("/screen", []() {
+    // The scrolling line can hold the password of the robot's own Wi-Fi: only who has the robot in front of them reads it.
+    if (showingWifiInfo)
+      server.send(409, "text/plain", "not now: the screen shows the Wi-Fi");
+    else
+      server.send_P(200, "application/octet-stream", (const char *)display.getBuffer(), 1024);
+  });
   server.on("/body", []() {
     char b[320];
     snprintf(b, sizeof b,
