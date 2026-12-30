@@ -2857,6 +2857,28 @@ void sideways() {
     });
     run(8000);
   });
+  for (float drift : {-12.0f, 12.0f})  // the floor turns it towards the side where it goes, or the other way round
+    trial("sideways it learns to go straight, drift " + std::to_string(drift), [=] {
+      say(2000, "p up");
+      static float turned = 0, first = 0;
+      static bool walks = false;
+      world.turning = [=]() -> float {
+        if (!walks) return 0;
+        // Degrees/s to the left: what the floor does, less what front and rear do.
+        return -drift * walkAcross - 40 * (walkX + acrossTwist * walkAcross);
+      };
+      eachMs(3990, 20000, 10, [] { walks = currentCommand == "drive"; });
+      hold(4000, 9000, "0 0 0 1");
+      then(8900, [] { first = heading; });
+      hold(11000, 15000, "0 0 0 -1");
+      then(10900, [] { turned = heading; });
+      then(14900, [] {
+        check(fabsf(first) < 8, "the first time it turns by " + std::to_string(first));
+        check(fabsf(heading - turned) < 5, "the second time by " + std::to_string(heading - turned));
+        check(fabsf(acrossTwist) > 0.1f, "it has learned nothing");
+      });
+      run(16000);
+    });
   trial("sideways: the phone goes silent", [] {
     say(2000, "p up");
     hold(4000, 5000, "0 0 0 1");

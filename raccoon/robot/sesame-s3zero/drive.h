@@ -617,14 +617,15 @@ void legAngles(float phase, float side, float turn, float aside, bool front, int
 // left and right: stride on each side; +1/+1 forward, right +1 and left -1 = turns left on the spot.
 // reverse goes from 0 to 1 little by little: front and rear legs swap their work.
 // across: +1 walks to the right without turning. The two diagonals push opposite ways: ahead and back cancel out, what is
-// left goes sideways.
-void walkStep(float phase, float left, float right, float reverse, int mode, float across = 0) {
+// left goes sideways. twist: the front pushes to the right more than the rear, so the body turns to the right.
+void walkStep(float phase, float left, float right, float reverse, int mode, float across = 0, float twist = 0) {
   const int HIP[4] = {R1, L2, L1, R2}, KNEE[4] = {R3, L4, L3, R4};  // diagonal A, then B half a step later
   const float REAR = 0.2827f;                                       // the rear paws are a little ahead
   float k = smooth((millis() - walkStartMs) / 200.0f), turn = min(0.7f, fabsf(left - right) / 2);
   for (int i = 0; i < 4; i++) {
     bool front = i == 0 || i == 2;
-    float side = constrain((i == 0 || i == 3 ? right : left) + (i < 2 ? -across : across), -1.0f, 1.0f), from = phase + (i < 2 ? 0 : PI), hip, knee, backHip, backKnee;
+    float push = constrain(across + (front ? twist : -twist), -1.0f, 1.0f);
+    float side = constrain((i == 0 || i == 3 ? right : left) + (i < 2 ? -push : push), -1.0f, 1.0f), from = phase + (i < 2 ? 0 : PI), hip, knee, backHip, backKnee;
     legAngles(from + (front ? 0 : REAR), side, turn, fabsf(across), front, mode, hip, knee);
     legAngles(from + (front ? REAR : 0), -side, turn, fabsf(across), !front, mode, backHip, backKnee);
     hip += (backHip - hip) * reverse;
@@ -674,6 +675,7 @@ bool keepGoing(const char *cmd) {
 // Shared by all moves: between straight and curve the legs do not jump and do not start again from
 // standing still.
 float phase = 0, walkX = 0, walkY = 0, walkAcross = 0, walkReverse = 0;
+float acrossTwist = 0;     // learned while it goes sideways: how much twist keeps it from turning, to the right
 unsigned long heldMs = 0;  // since when the legs have been still in front of an obstacle, 0 = they are not
 
 template <typename F>
@@ -739,9 +741,17 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     if (gripHolds()) rate = min(rate, GRIP_RATE);
     phase += 2 * PI * rate * dt;
     if (phase > 2 * PI) phase -= 2 * PI;
-    float left = constrain(y + x * 0.7f, -1.0f, 1.0f), right = constrain(y - x * 0.7f, -1.0f, 1.0f);
+    // Sideways the two sides cannot steer: they are already at the whole stride. Front and rear can. On the real robot the
+    // front goes faster and turns it towards the side where it is going, about 10 degrees a second: it learns how much to
+    // hold it back.
+    float turning = across ? 0 : x, twist = 0;
+    if (across) {
+      if (bodyOk && !headingFree) acrossTwist = constrain(acrossTwist + tx * walkAcross * dt * 1.5f, -0.6f, 0.6f);
+      twist = x + acrossTwist * walkAcross;
+    }
+    float left = constrain(y + turning * 0.7f, -1.0f, 1.0f), right = constrain(y - turning * 0.7f, -1.0f, 1.0f);
     walkReverse += constrain((left + right < -0.05f ? 1 : 0) - walkReverse, -dt * 5, dt * 5);  // in 0.2 s
-    walkStep(phase, left, right, walkReverse, mode, walkAcross);
+    walkStep(phase, left, right, walkReverse, mode, walkAcross, twist);
     trackWalk(dt, left, right, rate, stride[mode], walkAcross);
   }
   return false;
