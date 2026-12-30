@@ -404,8 +404,8 @@ nav .on { color: var(--onText); background: var(--on) }
       <input id="newPin" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN"><button id="savePin"></button></div>
       <p>Phones on your saved home Wi-Fi are not asked for it.</p></div>
     <div class="set"><h2>The robot's own Wi-Fi</h2><div class="row">
-      <input id="ownWifi" type="text" maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Password"><button id="saveOwnWifi">Save</button></div>
-      <p id="ownWifiText">Until you change it the password is 12345678, and everybody nearby can get in. Save it empty to go back to that one.</p></div>
+      <button data-command="N">New password</button><button data-command="N -">Back to 12345678</button></div>
+      <p id="ownWifiText">From the factory the password is 12345678, and everybody nearby can get in. The robot makes a new one and writes it on its screen.</p></div>
     <a href="/advanced">Advanced settings and Wi-Fi</a>
   </section>
 </main>
@@ -447,9 +447,10 @@ const ITALIAN = {
   'Clear': 'Cancella',
   'I forgot the PIN: use the main password': 'Ho dimenticato il PIN: uso la password principale',
   'The robot\'s own Wi-Fi': 'Rete Wi-Fi del robot',
-  'Save': 'Salva',
-  'Until you change it the password is 12345678, and everybody nearby can get in. Save it empty to go back to that one.':
-    'Finché non la cambi la password è 12345678, e chiunque sia vicino può entrare. Salva il campo vuoto per tornare a quella.',
+  'New password': 'Password nuova',
+  'Back to 12345678': 'Torna a 12345678',
+  'From the factory the password is 12345678, and everybody nearby can get in. The robot makes a new one and writes it on its screen.':
+    'Di fabbrica la password è 12345678, e chiunque sia vicino può entrare. Il robot ne inventa una nuova e la scrive sul suo schermo.',
   'Stand up': 'Alzati',
   'Sit down': 'Siediti',
   'forward': 'avanti',
@@ -740,7 +741,6 @@ const savedPin = () => (document.cookie.match(/(?:^|; )pin=(\d{4})(?:;|$)/) || [
 const keepPin = pin => document.cookie = `pin=${pin};path=/;max-age=${pin ? 31536000 : 0};SameSite=Lax`;
 
 function showPinState() {
-  $('ownWifi').placeholder = tr('Password nuova', 'New password');
   const typed = $('newPin').value;
   $('newPin').placeholder = hasPin ? tr('PIN attivo', 'PIN is on') : tr('4 numeri', '4 digits');
   $('savePin').textContent =
@@ -835,17 +835,11 @@ $('pinEnter').onclick = () => {
   sentKey = $('pinInput').value;
   if (sentKey) send('n ' + (/^\d{4}$/.test(sentKey) ? sentKey : '=' + sha256(robotNumber + ':' + sentKey)));
 };
-$('saveOwnWifi').onclick = () => {
-  const typed = $('ownWifi').value;
-  if (!/^([!-~]{8,63})?$/.test(typed) || !send('N ' + (typed || '-'))) showOwnWifi(false);  // empty = the factory one
-};
 function showOwnWifi(stored) {
   $('ownWifiText').textContent = stored ?
-    tr('Salvata: vale dalla prossima accensione. Scrivila da qualche parte.',
-      'Saved: it counts from the next time you switch the robot on. Write it down.') :
-    tr('Non salvata: almeno 8 lettere o numeri, senza spazi e accenti.',
-      'Not saved: at least 8 letters or numbers, no spaces or accents.');
-  if (stored) $('ownWifi').value = '';
+    tr('Fatto. Leggila adesso sullo schermo del robot: vale dalla prossima accensione.',
+      'Done. Read it now on the screen of the robot: it counts from the next power-on.') :
+    tr('Non salvata, riprova.', 'Not saved, try again.');
 }
 $('pinInput').onkeydown = event => {
   if (event.key == 'Enter') $('pinEnter').onclick();
