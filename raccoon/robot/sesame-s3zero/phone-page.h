@@ -881,8 +881,9 @@ function showNews(news) {
   $('gripper').hidden = !gripper;
   markChoice('gripper', gripper ? 1 : 0);
   // With the camera it would tip over, or stay down; with the gripper it would push it into the floor.
-  for (const move of ['worm', 'wave', 'box']) buttonOf(move).hidden = roof == '1' || gripper;
-  for (const move of ['bow', 'pushup', 'swim', 'stretch', 'race', 'level', 'wag', 'crab', 'demo']) buttonOf(move).hidden = gripper;
+  for (const move of ['wave', 'box']) buttonOf(move).hidden = roof == '1';
+  for (const move of ['bow', 'pushup', 'shake', 'dance', 'level']) buttonOf(move).hidden = gripper;
+  buttonOf('worm').hidden = roof == '1' || gripper;
   if (Date.now() - panTouched > 1500) $('pan').value = -pan;
   setTheme(theme);
   // It does not walk although the stick is pushed: STOP from another phone, or a fall. Only a new touch counts.

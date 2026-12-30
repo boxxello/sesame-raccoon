@@ -752,7 +752,7 @@ def test_new_parts(browser):
     check(
         "gripper: no move that pushes it into the floor",
         phone.run(
-            "['bow', 'pushup', 'race', 'worm'].every(m => buttonOf(m).hidden) && !buttonOf('cute').hidden"
+            "['bow', 'pushup', 'shake', 'worm'].every(m => buttonOf(m).hidden) && !buttonOf('race').hidden"
         ),
     )
     for order in ("K o", "K c"):

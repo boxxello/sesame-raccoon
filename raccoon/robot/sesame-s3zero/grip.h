@@ -1,9 +1,9 @@
 #pragma once
-// The gripper under the nose (../../gripper): two geared fingers on a servo on GPIO44. DRAFT, tried only on the PC: the
+// The gripper under the nose (../../gripper): two parallel fingers on a servo on GPIO44. DRAFT, tried only on the PC: the
 // gripper itself has never been printed.
 //
-// "G 1" = it is mounted, "G 0" = it is not, as from the factory. "K o" opens, "K c" closes, "K 35" = 35 mm between the
-// tips, "K" lets go. "p pick" = down on the belly, open, close, up again; "p place" = the other way round.
+// "G 1" = it is mounted, "G 0" = it is not, as from the factory. "K o" opens, "K c" closes, "K 37" = 37 mm between
+// them, "K" lets go. "p pick" = open, down on the belly, close, up again; "p place" = the other way round.
 //
 // Limp at power-on, after a STOP and after a fall: a finger caught in it comes out. Nothing tells this program that the
 // fingers have met something, so once they have had the time to arrive it sends a third of the pulses: a servo without
@@ -11,32 +11,30 @@
 //
 // Not 43: the board writes there at power-on, and the fingers would jump.
 extern const int GRIP_PIN = 44;
-const int GRIP_SIGN = 1;       // -1 if on the real robot it opens instead of closing
+const int GRIP_SIGN = 1;       // -1 if on the real robot it closes instead of opening
 const int GRIP_ZERO = 0;       // us: the teeth of the shaft are 18 degrees apart
-const float GRIP_WIDE = 84;    // mm between the tips, all open
-const float GRIP_WALK = 16;    // while it walks with nothing in it: wider, the front legs would touch the fingers
-const float GRIP_SPEED = 150;  // degrees/s of the horn
+const float GRIP_WIDE = 64;    // mm between the fingers, all open
+const float GRIP_TIGHT = -4;   // closed: past the point where they touch, to push on thin things too
+const float GRIP_MIDDLE = 23;  // the crank with the servo at 1500 us: the fingers are 37 mm apart
+const float GRIP_WALK = 16;    // while the legs do anything else: all open, the front ones would touch the fingers
+const float GRIP_SPEED = 120;  // degrees/s of the crank
 const float GRIP_RATE = 1.4f;  // steps/s at most while it holds something: legs and gripper share the same 5 V
 const unsigned long GRIP_ARRIVED = 700, GRIP_MOST = 120000;
-const char NOT_WITH_GRIPPER[] = " worm freaky box stretch bow pushup swim race level wag crab wave demo ";  // nose down
+// In the simulation these push the gripper into the floor, up to 7 N, or lean the robot almost over. "level" was not
+// simulated. All the others never touch.
+const char NOT_WITH_GRIPPER[] = " bow pushup worm shake dance freaky level ";
 // The angles of the simulated grip: front hips 30 degrees from straight sideways, so that the legs stay off the fingers.
 const float PICK_LOW[8] = {120, 45, 60, 135, 80, 100, 80, 100}, PICK_CARRY[8] = {120, 45, 60, 135, 11, 178, 2, 169};
 ServoPwm gripServo;
 uint8_t gripMode = 0;
 bool gripOn = false, gripGentle = false;
 int gripPulse = 0;
-float gripHorn = NAN, gripGoal = 0, gripWidth = 0;  // horn: degrees, NAN = nobody knows where it is
+float gripCrank = NAN, gripGoal = 0, gripWidth = 0;  // crank: degrees, NAN = nobody knows where it is
 unsigned long gripMs = 0, gripStillMs = 0;
 
-// The horn for a distance between the tips. The fingers are 50 mm long and turn 9 mm from the middle; the table is the
-// linkage as drawn in gripper.py, one finger from closed to 51 degrees.
-float gripHornFor(float mm) {
-  static const float OPEN[] = {0, 8, 16, 25, 35, 45, 51}, HORN[] = {71, 51, 36, 18, -4, -28, -40};
-  float finger = constrain(10.04f + asinf((constrain(mm, 0.0f, GRIP_WIDE) / 2 - 9) / 50.78f) * 180 / PI, 0.0f, 51.0f);
-  int i = 1;
-  while (i < 6 && finger > OPEN[i]) i++;
-  return HORN[i - 1] + (HORN[i] - HORN[i - 1]) * (finger - OPEN[i - 1]) / (OPEN[i] - OPEN[i - 1]);
-}
+// The crank for a distance between the fingers, degrees from straight ahead: it is 28 mm long, turns 11.5 mm from the
+// middle, and a finger grips 4 mm inside its pin. The servo turns it directly.
+float gripCrankFor(float mm) { return asinf((constrain(mm, GRIP_TIGHT, GRIP_WIDE) / 2 - 7.5f) / 28) * 180 / PI; }
 
 void gripLimp() {
   gripOn = false;
@@ -46,9 +44,9 @@ void gripLimp() {
 
 void gripTo(float mm) {
   if (!gripMode || stopping || fallLock || !isfinite(mm) || !gripServo.begin(GRIP_PIN)) return;
-  gripWidth = constrain(mm, 0.0f, GRIP_WIDE);
-  gripGoal = gripHornFor(gripWidth);
-  if (isnan(gripHorn)) gripHorn = gripGoal;  // the first time it goes there at its own speed
+  gripWidth = constrain(mm, GRIP_TIGHT, GRIP_WIDE);
+  gripGoal = gripCrankFor(gripWidth);
+  if (isnan(gripCrank)) gripCrank = gripGoal;  // the first time it goes there at its own speed
   if (!gripOn) gripMs = millis();
   gripOn = true;
   gripStillMs = millis();
@@ -61,7 +59,7 @@ void gripMessage(const char *m) {
   else if (!strcmp(m, "K o"))
     gripTo(GRIP_WIDE);
   else if (!strcmp(m, "K c"))
-    gripTo(0);
+    gripTo(GRIP_TIGHT);
   else if (sscanf(m + 1, "%f", &mm) == 1)
     gripTo(mm);
 }
@@ -73,14 +71,15 @@ void checkGrip() {
     gripLimp();
     return;
   }
-  if (currentCommand == "drive" && gripWidth > GRIP_WALK) gripTo(GRIP_WALK);
+  bool own = currentCommand == "" || currentCommand == "pick" || currentCommand == "place";
+  if (!own && gripWidth > GRIP_WALK) gripTo(GRIP_WALK);
   float step = GRIP_SPEED * min(0.05f, (now - gripMs) / 1000.0f);
   gripMs = now;
-  if (gripHorn != gripGoal) gripStillMs = now;
-  gripHorn += constrain(gripGoal - gripHorn, -step, step);
+  if (gripCrank != gripGoal) gripStillMs = now;
+  gripCrank += constrain(gripGoal - gripCrank, -step, step);
   gripGentle = now - gripStillMs > GRIP_ARRIVED;
   gripServo.sparse(gripGentle);
-  gripPulse = constrain(1500 + GRIP_ZERO + GRIP_SIGN * (int)lroundf((gripHorn - 15.5f) * 1000 / 90), 500, 2500);
+  gripPulse = constrain(1500 + GRIP_ZERO + GRIP_SIGN * (int)lroundf((gripCrank - GRIP_MIDDLE) * 1000 / 90), 500, 2500);
   gripServo.send(gripPulse);
 }
 
@@ -106,9 +105,11 @@ void gripMoveOver(const char *cmd, bool complete) {
 void runPick() {
   if (!standFirst("pick")) return;
   setEyes(EYES_DRIVE);
-  gripTo(GRIP_WIDE);
-  bool ok = gripWait("pick", 800) && rampTo(PICK_LOW, 0, 8, 900, "pick") && gripWait("pick", 350);
-  if (ok) gripTo(0);
+  // First the hips, then the fingers: all open they would touch the front legs where these stand.
+  bool ok = rampTo(PICK_LOW, 0, 4, 450, "pick");
+  if (ok) gripTo(GRIP_WIDE);
+  ok = ok && gripWait("pick", 800) && rampTo(PICK_LOW, 0, 8, 900, "pick") && gripWait("pick", 350);
+  if (ok) gripTo(GRIP_TIGHT);
   ok = ok && gripWait("pick", 1000) && rampTo(PICK_CARRY, 0, 8, 1100, "pick");
   gripMoveOver("pick", ok);
 }
@@ -118,6 +119,9 @@ void runPlace() {
   setEyes(EYES_DRIVE);
   bool ok = rampTo(PICK_LOW, 0, 8, 1000, "place") && gripWait("place", 200);
   if (ok) gripTo(GRIP_WIDE);
-  ok = ok && gripWait("place", 900) && rampTo(STANDING, 0, 8, 1000, "place");
+  // The same back: up with the hips where they are, the fingers narrower, then the hips.
+  ok = ok && gripWait("place", 900) && rampTo(STANDING, 4, 8, 1000, "place");
+  if (ok) gripTo(GRIP_WALK);
+  ok = ok && gripWait("place", 500) && rampTo(STANDING, 0, 4, 450, "place");
   gripMoveOver("place", ok);
 }

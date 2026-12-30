@@ -2341,24 +2341,25 @@ void gripper() {
     say(2000, "G 1");
     eachMs(2050, 5000, 20, [] { check(!gripPulse, "it moves by itself"); });
     say(5100, "K o");
-    then(6500, [] { check(abs(gripPulse - 888) < 8 && gripState() == 2, "not open: " + std::to_string(gripPulse)); });
+    then(6500, [] { check(gripPulse == 1923 && gripState() == 2, "not open: " + std::to_string(gripPulse)); });
     say(7000, "K c");
-    then(7300, [] { check(gripPulse > 900 && gripPulse < 2100, "it jumps"); });
-    then(8500, [] { check(gripPulse == 2117 && gripState() == 3, "not closed: " + std::to_string(gripPulse)); });
+    then(7300, [] { check(gripPulse > 1030 && gripPulse < 1900, "it jumps"); });
+    then(8500, [] { check(gripPulse == 1024 && gripState() == 3, "not closed: " + std::to_string(gripPulse)); });
     say(9000, "K");
     then(9100, [] { check(!gripPulse && gripState() == 1, "it does not let go"); });
     run(9200);
   });
   trial("the width it is told", [] {
     gripMode = 1;
-    float before = 1e9;
-    for (int mm = 0; mm <= 84; mm++) {
-      float h = gripHornFor(mm);
-      check(h < before && h >= -40.5f && h <= 71.5f, "horn at " + std::to_string(mm) + " mm: " + std::to_string(h));
-      before = h;
+    float before = -1e9;
+    for (int mm = -4; mm <= 64; mm++) {
+      float t = gripCrankFor(mm);
+      check(t > before, "the crank goes back at " + std::to_string(mm) + " mm");
+      check(fabsf(2 * (11.5f + 28 * sinf(t * PI / 180) - 4) - mm) < 0.1f, "wrong width at " + std::to_string(mm) + " mm");
+      before = t;
     }
     for (const char *m : {"K nan", "K x", "K inf", "K ", "Ko", "K 500", "K -9"}) say(1000, m);
-    then(3000, [] { check(gripWidth >= 0 && gripWidth <= GRIP_WIDE && (!gripPulse || (gripPulse >= 880 && gripPulse <= 2120)), "nonsense counts"); });
+    then(3000, [] { check(gripWidth >= GRIP_TIGHT && gripWidth <= GRIP_WIDE && (!gripPulse || (gripPulse >= 1020 && gripPulse <= 1930)), "nonsense counts"); });
     run(3100);
   });
   trial("it pushes less once arrived, and lets go after two minutes", [] {
@@ -2375,17 +2376,23 @@ void gripper() {
     gripMode = 1;
     say(1000, "p up");
     say(4000, "p pick");
-    then(5600, [=] { check(gripWidth == GRIP_WIDE, "closed while it goes down"); });
-    then(5900, [=] { check(isPose(PICK_LOW) && gripState() == 2, "not down with the fingers open"); });
-    then(6950, [=] { check(isPose(PICK_LOW) && gripPulse == 2117, "it gets up before it has closed"); });
-    then(9000, [=] { check(isPose(PICK_CARRY) && gripState() == 3 && currentCommand == "" && attached() == 8, "it does not carry"); });
-    say(9100, "m 2");
-    hold(9200, 13000, "0 -1");
-    eachMs(9500, 13000, 50, [] { check(gripState() == 3, "it drops it while walking"); });
+    eachMs(4000, 4900, 10, [] {  // all open the fingers are where the front legs stand
+      check(gripWidth != GRIP_WIDE || (readAngle(0) < 121 && readAngle(2) > 59), "it opens before the hips are out of the way");
+    });
+    then(6200, [=] { check(gripWidth == GRIP_WIDE, "closed while it goes down"); });
+    then(6400, [=] { check(isPose(PICK_LOW) && gripState() == 2, "not down with the fingers open"); });
+    then(7450, [=] { check(isPose(PICK_LOW) && gripPulse == 1024, "it gets up before it has closed"); });
+    then(9500, [=] { check(isPose(PICK_CARRY) && gripState() == 3 && currentCommand == "" && attached() == 8, "it does not carry"); });
+    say(9600, "m 2");
+    hold(9700, 13000, "0 -1");
+    eachMs(9800, 13000, 50, [] { check(gripState() == 3, "it drops it while walking"); });
     say(15000, "p place");
     then(16150, [=] { check(isPose(PICK_LOW) && gripState() == 3, "it opens in the air"); });
-    then(18600, [=] { check(standing() && gripState() == 2 && currentCommand == "", "it does not put it down"); });
-    run(18700);
+    eachMs(16200, 19900, 10, [] {
+      check(gripPulse < 1500 || readAngle(0) < 121, "the hips go back with the fingers all open");
+    });
+    then(19900, [=] { check(standing() && gripState() == 2 && gripWidth == GRIP_WALK && currentCommand == "", "it does not put it down"); });
+    run(20000);
     check(world.biggestStep < 25, "the legs jump: " + std::to_string(world.biggestStep));
   });
   for (int t : {4200, 5000, 6300, 6900, 7800})
@@ -2419,11 +2426,12 @@ void gripper() {
     gripMode = 1;
     say(1000, "p up");
     int t = 4000;
-    for (const char *m : {"bow", "pushup", "worm", "stretch", "race", "level", "demo", "box"}) {
+    for (const char *m : {"bow", "pushup", "worm", "shake", "dance", "freaky", "level"}) {
       say(t, std::string("p ") + m);
       then(t + 200, [=] { check(currentCommand == "", std::string("it does it: ") + m); });
       t += 300;
     }
+    for (const char *m : {"stretch", "race", "demo", "box", "wag", "pick"}) check(possible(m), std::string("it refuses ") + m);
     for (int i = 0; i < 60; i++) check(possible(somethingToDo().c_str()), "it would choose one of them by itself");
     run(t + 100);
   });
@@ -2445,6 +2453,16 @@ void gripper() {
     then(4000, [] { check(gripWidth == GRIP_WALK && gripState() == 2, "wide open among the legs: " + std::to_string(gripWidth)); });
     run(8000);
   });
+  for (const char *m : {"home", "spin", "cute", "drive"})
+    trial(std::string("the fingers go narrow for ") + m, [=] {
+      gripMode = 1;
+      say(500, "p up");
+      say(3000, "K o");
+      if (std::string(m) == "drive") hold(5000, 8000, "1 0");
+      else say(5000, std::string("p ") + m);
+      then(5700, [] { check(gripWidth == GRIP_WALK, "wide open among the legs: " + std::to_string(gripWidth)); });
+      run(8000);
+    });
   trial("a fall opens it", [] {
     gripMode = 1;
     say(500, "K c");
