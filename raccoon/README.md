@@ -21,10 +21,24 @@ is the original project: if you like the robot, give them the star.
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
 | [`gripper/`](gripper/) | **Draft, never printed:** two fingers under the nose, moved by one MG90S |
 
-## This branch: tail, turning camera, life of its own (draft)
+## This branch: sideways like a crab, a faster run, and parts that are still drafts
 
-> **Never loaded on a real robot.** It passes the checks on a PC and compiles, nothing more. The program that our robot runs
-> is on the [`main`](https://github.com/boxxello/sesame-raccoon/tree/main) branch.
+**Tried on a real robot** on 30 December 2026, and measured with a webcam on a tiled floor:
+
+| | Before | Now |
+|---|---|---|
+| **Sideways**, always looking ahead | it could not | 10 cm a second walking, 14 running |
+| Run, ahead and back (four times each, in turn) | 19.9 and 17.8 cm a second | 21.6 and 19.7 |
+| **Spin** | 5.3 seconds | 3.7 |
+
+- **Sideways:** touch the button with two arrows next to the stick. Left and right on the stick now walk to the side instead of
+  turning; ahead and back stay the same. **Crab**, among the moves, runs to both sides by itself. The two diagonal pairs of
+  legs push opposite ways: what goes ahead and back cancels out. Our robot turned 22 to 33 degrees every time, because the
+  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns less than 4.
+- **The moves of the original project glide** to their poses: before, the legs snapped there.
+- **Longer thighs:** if you mount thighs 15 mm longer, choose **Settings > Thighs > Long**. Never tried on a real robot.
+
+> **The parts below have never been on a real robot.** The program with them runs on ours, but the parts are not mounted.
 
 | New | Where it is connected | Without the part |
 |---|---|---|
@@ -120,7 +134,8 @@ The pins are already the ones of our pictures: servos 4, 5, 6, 7, 10, 11, 12, 13
 
 <img src="images/phone-page.png" width="300" alt="The phone page: map, four tabs, stick, three speeds and the red STOP button">
 
-Stick, speeds and **STOP** are always there, under your thumbs. Above them there are four pages: **Map**, **Moves**, **Faces**
+Stick, speeds and **STOP** are always there, under your thumbs. The small button with two arrows next to the stick makes left
+and right walk sideways instead of turning. Above them there are four pages: **Map**, **Moves**, **Faces**
 and **Settings**; swipe or touch their names. While you drive they make room for the floor. The first line says what the robot
 is doing and how long is left. Under **Settings** you can put the stick on the right.
 
@@ -235,7 +250,8 @@ not in this repository: if you would like them, open an issue and ask. The progr
 
 **On one real robot**, with earlier versions of this program: the 8 motors, joystick, walking and turning, most moves, faces
 and both themes, straight walking with the balance sensor, low power, home Wi-Fi, update without a cable. It stopped with
-STOP, when the phone went silent and when the phone disconnected. With all motors switched off while standing, it stayed up.
+STOP, when the phone went silent and when the phone disconnected; with this version, also while it walks sideways: motors off
+within a tenth of a second after STOP, still within 0.7 seconds when the phone goes silent. With all motors switched off while standing, it stayed up.
 
 **Only on a PC**, with this same program running on simulated parts: the newest safety changes (STOP that switches the motors
 off, also against another phone that keeps driving, the fall check during every move and at the first command, the motors that

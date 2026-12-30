@@ -2783,7 +2783,7 @@ void cameraTurns() {
 
 // The moves of the original project only say where each motor must arrive: the legs must glide there, not snap.
 void originalMoves() {
-  for (const char *m : {"swim", "point", "pushup", "bow", "cute", "freaky", "worm", "shake", "shrug", "dead", "crab", "rest", "stand"})
+  for (const char *m : {"swim", "point", "pushup", "bow", "cute", "freaky", "worm", "shake", "shrug", "dead", "rest", "stand"})
     for (bool fromStanding : {false, true})
       trial(std::string(m) + (fromStanding ? " from standing" : " from sitting") + " glides", [=] {
         if (fromStanding) say(10, "p up");
@@ -2844,7 +2844,7 @@ void sideways() {
       run(9600);
     });
   };
-  place("0 0 0 1", "1", [] { check(placeX > 35 && fabsf(placeY) < 1, "to the right it goes to " + cm(placeX, placeY)); });
+  place("0 0 0 1", "1", [] { check(placeX > 30 && fabsf(placeY) < 1, "to the right it goes to " + cm(placeX, placeY)); });
   place("0 0 0 -1", "2", [] { check(placeX < -50 && fabsf(placeY) < 1, "to the left it goes to " + cm(placeX, placeY)); });
   place("0 0.7 0 0.7", "1", [] { check(placeX > 15 && placeY > 20, "ahead and to the right it goes to " + cm(placeX, placeY)); });
   place("0 -0.7 0 0.7", "1", [] { check(placeX > 15 && placeY < -20, "back and to the right it goes to " + cm(placeX, placeY)); });
@@ -2879,6 +2879,27 @@ void sideways() {
       });
       run(16000);
     });
+  trial("the crab runs to both sides and comes back", [] {
+    say(2000, "p up");
+    say(4000, "p crab");
+    static float right = 0, left = 0;
+    eachMs(4000, 11000, 20, [] { right = max(right, placeX), left = min(left, placeX); });
+    then(5000, [] { check(currentFaceName == "crab", "its face is " + currentFaceName); });
+    then(11000, [] {
+      check(right > 10 && left < -10, "from " + std::to_string(left) + " to " + std::to_string(right));
+      check(hypotf(placeX, placeY) < 5 && standing() && currentCommand == "", "it ends at " + cm(placeX, placeY));
+      check(currentFaceName != "crab", "it still has the face of the crab");
+    });
+    run(11100);
+  });
+  trial("the face of the crab goes away when it walks ahead again", [] {
+    say(2000, "p up");
+    hold(4000, 5500, "0 0 0 1");
+    then(5400, [] { check(currentFaceName == "crab" && !eyeMode, "sideways its face is " + currentFaceName); });
+    hold(5500, 7000, "0 1 0");
+    then(6900, [] { check(eyeMode == EYES_DRIVE, "ahead it has other eyes"); });
+    run(7100);
+  });
   trial("sideways: the phone goes silent", [] {
     say(2000, "p up");
     hold(4000, 5000, "0 0 0 1");

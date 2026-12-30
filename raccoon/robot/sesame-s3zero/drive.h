@@ -47,14 +47,16 @@ int theme = 0;         // resting face: 0 raccoon, 1 boxing raccoon
 int boxerForced = -1;  // drawing of boxer.h chosen by the running move; -1 = normal animation
 int gait = 1;          // 0 slow, 1 walk, 2 run; 3 is the walk of the advanced page
 // Steps per second, stride length, degrees of lift: slow, walk, run, advanced page (its speed is a setting there).
-float stepRate[4] = {0.8f, 1.7f, 2.8f, 1.4f}, stride[4] = {1, 1, 1, 1}, lift[4] = {42, 42, 42, 42};
+// The run was chosen on the floor, on 30 December 2026: 3.2 steps with 38 degrees against 2.8 with 42, in turn, four times
+// each ahead and four back: 8% faster ahead and 11% backwards.
+float stepRate[4] = {0.8f, 1.7f, 3.2f, 1.4f}, stride[4] = {1, 1, 1, 1}, lift[4] = {42, 42, 38, 42};
 // What those steps give on the floor, for the map: steps per second -> cm/s ahead and backwards with the whole stride.
 // Measured with the webcam on 28 December 2026. Whoever changes walkStep() measures them again.
 const float ROAD[][3] = {{0, 0, 0}, {0.8f, 7.0f, 7.0f}, {1.7f, 15.3f, 14.2f}, {2.8f, 22.3f, 20.5f},
-                         {3.2f, 25.5f, 23.5f}};  // the last one is a guess
-// From the simulator, never measured on the floor: how much of that road it makes sideways, and with the thighs that are
-// 15 mm longer.
-const float ROAD_ACROSS = 0.75f, ROAD_LONG_LEGS = 1.18f;
+                         {3.2f, 24.2f, 22.7f}};
+// How much of that road it makes sideways, measured on 30 December 2026, and with the thighs that are 15 mm longer, which
+// comes from the simulator.
+const float ROAD_ACROSS = 0.65f, ROAD_LONG_LEGS = 1.18f;
 uint8_t longLegs = 0;  // message "L 1": thighs 15 mm longer than the original ones
 #include "place.h"
 #include "level.h"
@@ -679,7 +681,7 @@ float acrossTwist = 0;     // learned while it goes sideways: how much twist kee
 unsigned long heldMs = 0;  // since when the legs have been still in front of an obstacle, 0 = they are not
 
 template <typename F>
-bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, float fy, F done) {
+bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, float fy, F done, float aside = 0) {
   float &x = walkX, &y = walkY;
   unsigned long last = millis(), straightSince = 0;
   bool headingFree = false;
@@ -688,7 +690,7 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     if (done()) return true;
     unsigned long now = millis();
     float dt = min(0.05f, (now - last) / 1000.0f), tx = joystick ? driveX : fx, ty = joystick ? driveY : fy,
-          across = joystick ? driveAcross : 0;
+          across = joystick ? driveAcross : aside;
     last = now;
     lookX = tx;
     lookY = ty;
@@ -720,7 +722,10 @@ bool travel(const char *cmd, int fixedMode, float dir, bool joystick, float fx, 
     int mode = fixedMode >= 0 ? fixedMode : advancedStick ? 3 : gait;
     if ((roofMode || gripHolds()) && mode == 2) mode = 1;  // running with the camera is too much for the hips
     if (volts > 3 && volts < 7.0f) mode = 0;
-    setEyes(mode == 2 ? EYES_RUN : EYES_DRIVE);
+    if (!across)
+      setEyes(mode == 2 ? EYES_RUN : EYES_DRIVE);
+    else if (eyeMode || currentFaceName != "crab")
+      setFaceWithMode("crab", FACE_ANIM_LOOP);
     if (bodyOk && fabsf(tx) < 0.12f && (fabsf(ty) > 0.1f || across)) {  // keeps the heading with the gyroscope
       if (headingFree && !straightSince) straightSince = now;
       if (headingFree) {
@@ -802,6 +807,19 @@ void runSpin() {
   }
   if (!getReady("spin")) return;
   if (turnTo("spin", heading + 360)) currentCommand = "";
+  endMove();
+}
+
+// Runs sideways to the right, to the left and back to where it was, always looking ahead.
+void runCrab() {
+  if (!getReady("crab")) return;
+  float dir = heading;
+  bool ok = true;
+  for (int part = 0; part < 3 && ok; part++) {
+    unsigned long t0 = millis(), most = part == 1 ? 2600 : 1300;
+    ok = travel("crab", 2, dir, false, 0, 0, [&]() { return millis() - t0 > most; }, part == 1 ? -1 : 1);
+  }
+  if (currentCommand == "crab") currentCommand = "";
   endMove();
 }
 
@@ -1029,6 +1047,8 @@ bool runDriveCommand(const String &c) {  // true if the command belongs to this 
     runSpin();
   else if (c == "square")
     runSquare();
+  else if (c == "crab")
+    runCrab();
   else if (c == "turns")
     runTurns();
   else if (c == "home")

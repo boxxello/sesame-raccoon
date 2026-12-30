@@ -602,7 +602,7 @@ const DOING = {
 // Seconds from standing, measured by running the robot program on a PC. 0: it goes on until STOP.
 const SECONDS = {
   up: 1.7, down: 1.7, sleep: 1.7, pick: 4.2, place: 3.1, stretch: 6.2, wag: 4.4, spin: 9.2, race: 5.2, square: 11.2, box: 10.9, wave: 6.2,
-  swim: 4.2, point: 2.4, pushup: 5.9, bow: 4.4, cute: 4.3, worm: 4.7, shake: 4.3, shrug: 3.2, crab: 4.5, turns: 45,
+  swim: 4.2, point: 2.4, pushup: 5.9, bow: 4.4, cute: 4.3, worm: 4.7, shake: 4.3, shrug: 3.2, crab: 5.4, turns: 45,
   level: 300, dance: 0,
 };
 
