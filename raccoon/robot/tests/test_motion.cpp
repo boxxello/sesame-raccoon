@@ -2463,6 +2463,25 @@ void gripper() {
       then(5700, [] { check(gripWidth == GRIP_WALK, "wide open among the legs: " + std::to_string(gripWidth)); });
       run(8000);
     });
+  for (bool holds : {false, true})
+    trial(holds ? "with something in its fingers it does not run" : "with nothing in its fingers it runs", [=] {
+      static float turns, before;
+      static bool ran;
+      gripMode = 1;
+      say(500, holds ? "K c" : "K 16");
+      say(900, "m 2");
+      hold(1000, 9000, "0 1");
+      eachMs(4000, 9000, 10, [] {
+        if (before) turns += fmodf(phase - before + 4 * PI, 2 * PI) / (2 * PI);
+        before = phase;
+        ran |= eyeMode == EYES_RUN;
+      });
+      then(9050, [=] {
+        float rate = turns / 5;
+        check(holds ? rate > 1 && rate < GRIP_RATE + 0.1f && !ran : rate > 2 && ran, "steps a second: " + std::to_string(rate));
+      });
+      run(11000);
+    });
   trial("a fall opens it", [] {
     gripMode = 1;
     say(500, "K c");

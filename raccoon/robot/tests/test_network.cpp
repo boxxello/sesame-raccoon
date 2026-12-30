@@ -223,6 +223,12 @@ void testPin() {
   std::string old = proof(PASSWORD);
   world.dice++;
   check("main password", say(1, old) == "#0" && obeys(1));
+  otaKey = "";
+  check("no main password stored: no proof opens", enter(1, OWN) == "#1" && say(1, proof("")) == "#2" && !obeys(1));
+  otaKey = "too short";
+  check("main password too short: no", say(1, proof("too short")) == "#2" && !obeys(1));
+  otaKey = PASSWORD;
+  forgetErrors();
   check("the same proof again: no", enter(1, OWN) == "#1" && say(1, old) == "#2" && !obeys(1));
   world.dice++;
   check("a new number after every try", say(1, "n 1") == "#2" && proof(PASSWORD) != old && say(1, proof(PASSWORD)) == "#0");
