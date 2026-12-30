@@ -24,7 +24,7 @@ void setEyes(uint8_t m) {
     started = true;
   }
   raccoonOn = false;
-  showingWifiInfo = false;
+  hideWifiInfo();
   eyeMode = m;
   currentFaceName = EYE_NAMES[m];
   eyesSince = eyesStepMs = millis();
@@ -124,7 +124,7 @@ void updateEyes() {
 void showText(const char *t, int size) {
   exitIdle();  // otherwise the idle face covers the text
   raccoonOn = false;
-  showingWifiInfo = false;
+  hideWifiInfo();
   eyeMode = EYES_TEXT;
   currentFaceName = EYE_NAMES[EYES_TEXT];
   display.clearDisplay();
