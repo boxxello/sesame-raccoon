@@ -31,8 +31,8 @@ for page in main advanced; do
 done
 
 # ---- Robot program: the real one, compiled for the PC. Every library it asks for is the same stand-in.
-for h in Arduino WiFi WebServer DNSServer ESPmDNS Update Preferences Wire ESP32Servo Adafruit_GFX Adafruit_SSD1306 \
-  WebSocketsServer FluxGarage_RoboEyes esp_wifi; do
+for h in Arduino SHA2Builder VL53L0X VL53L1X WiFi WebServer DNSServer ESPmDNS Update Preferences Wire ESP32Servo Adafruit_GFX Adafruit_SSD1306 \
+  WebSocketsServer FluxGarage_RoboEyes esp_wifi esp_ota_ops; do
   echo '#include "../fake_arduino.h"' > build/$h.h
 done
 for source in test_motion.cpp test_network.cpp ../tools/test_directions.cpp ../tools/test_dance.cpp \

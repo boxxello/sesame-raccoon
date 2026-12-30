@@ -11,3 +11,6 @@ right, further back              left -0.36 right -0.30 | forward   -6.9 cm  to 
 back, finger 10 degrees off      left -0.98 right -0.98 | forward  -18.0 cm  to the right   -0.4 cm  turns    +0.3 degrees (straight)
 forward, finger 10 degrees off   left +0.98 right +0.98 | forward  +17.8 cm  to the right   +0.3 cm  turns    +0.9 degrees (straight)
 forward, finger 20 degrees off   left +1.00 right +0.85 | forward  +17.1 cm  to the right   +1.6 cm  turns   +10.3 degrees (right)
+sideways to the right            left +0.00 right +0.00 | forward   +0.2 cm  to the right  +19.3 cm  turns    +0.2 degrees (straight)
+sideways to the left             left +0.00 right +0.00 | forward   +0.3 cm  to the right  -19.5 cm  turns    +0.1 degrees (straight)
+sideways and ahead               left +0.50 right +0.50 | forward  +10.9 cm  to the right   +8.0 cm  turns    -0.6 degrees (straight)

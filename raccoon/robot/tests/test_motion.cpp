@@ -202,6 +202,7 @@ void stopAtOnce() {
   // The PWM goes on when only the program starts again: at power-on nothing may be connected to the motors.
   trial("the program starts again while the robot stands", [] {
     for (int p : servoPins) wired[p] = true;
+    wired[TAIL_PIN] = wired[PAN_PIN] = true;
     setup();
     check(!wiredPins(), "legs powered without the program knowing it");
   });
@@ -1831,7 +1832,1137 @@ void keepLevel() {
   });
 }
 
-int main() {
+// ---- The tail that puts it back on its feet (tail.h). It falls on its back at 3000 and nobody helps it.
+bool allLimp() { return !attached() && !tailPulse; }
+
+void every(unsigned long ms, unsigned long to, unsigned long step, std::function<void()> what) {
+  if (ms < to) then(ms, [=] { what(); every(ms + step, to, step, what); });
+}
+
+void fallsOnItsBack(int mode) {
+  say(5, "u " + std::to_string(mode));
+  say(10, "p up");
+  then(3000, [] { world.tilt = 150; });
+}
+
+// The robot turns over at the end of the n-th try. The second one must be the mirror image of the first.
+void turnsOverAt(int n, unsigned long from) {
+  static int seen = 0, still = 0;
+  static float leg = 0;
+  every(from, from + 40000, 10, [=] {
+    still = gettingUp && getUpPose == 4 && readAngle(R1) == leg ? still + 1 : 0;  // the pause at the end of the pose
+    leg = readAngle(R1);
+    if (still < 5 || getUpTry == seen) return;
+    seen = getUpTry;
+    bool other = seen % 2 == 0;
+    check((tailPulse < 1500) == other && fabsf(readAngle(R1) - (other ? 180 - GET_UP[3].legs[2] : GET_UP[3].legs[0])) < 2 &&
+              fabsf(readAngle(R3) - (other ? 180 - GET_UP[3].legs[6] : GET_UP[3].legs[5])) < 2,
+          "try " + std::to_string(seen) + " is not on the right side");
+    if (seen == n) then(world.ms - 1000 + 60, [] { world.tilt = 5; });
+  });
+}
+
+void neverMoves(const std::string &when, unsigned long from, unsigned long to) {
+  every(from, to, 20, [=] { if (!allLimp()) check(false, when + ": it moves at " + std::to_string(world.ms - 1000)); });
+  then(to, [=] { check(allLimp() && !gettingUp && currentCommand == "", when + ": not at rest"); });
+}
+
+void tailGetsItUp() {
+  trial("off from the factory", [] {
+    say(10, "p up");
+    then(3000, [] { world.tilt = 150; });
+    say(6000, "p getup");
+    neverMoves("switched off", 4300, 30000);
+    then(29000, [] { check(fallLock && tailMode == 0, "it is not locked"); });
+    run(30100);
+  });
+  for (int n : {1, 2, 3})
+    trial("up at try " + std::to_string(n), [&] {
+      fallsOnItsBack(1);
+      say(6000, "p getup");
+      neverMoves("before the order", 4300, 5990);
+      for (int t = 6100; t < 8950; t += 50)
+        then(t, [] { check(allLimp() && (world.face.find("HANDS OFF") == 0 || world.face.find("VIA MANI") == 0), "it moves during the countdown, or does not say so: " + world.face); });
+      turnsOverAt(n, 6000);
+      then(6000 + 4500 + n * 3800 + 3500, [] {
+        check(attached() == 8 && standing() && !fallLock && currentCommand == "", "it is not standing: " + std::string(currentCommand.c_str()) + " " + std::to_string(attached()));
+        check(!tailPulse && !gettingUp, "the tail is still on");
+      });
+      say(6000 + 4500 + n * 3800 + 4000, "p bow");
+      then(6000 + 4500 + n * 3800 + 4600, [] { check(currentCommand == "bow", "a new order does not work"); });
+      run(40000);
+    });
+  trial("it never turns over", [] {
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    neverMoves("after three tries", 26000, 60000);
+    then(59000, [] { check(fallLock && (world.face == "HELP!" || world.face == "AIUTO!"), "it does not ask for help: " + world.face); });
+    run(60100);
+  });
+  for (int t = 6100; t < 20000; t += 230)
+    for (const char *how : {"s", "leave", "web"})
+      trial(std::string("cut by ") + how + " at " + std::to_string(t), [&] {
+        fallsOnItsBack(1);
+        say(6000, "p getup");
+        turnsOverAt(2, 6000);
+        every(6000, t + 200, 1, [] { check(!tailPulse || attached(), "legs off and tail on"); });
+        if (how[0] == 's') say(t, "s");
+        else if (how[0] == 'l') leave(t);
+        else web(t, "/cmd?stop=1");
+        bool gentle = how[0] == 'l';  // a phone that goes away: a robot that is already standing stays so
+        then(t + 100, [=] { check(!tailPulse && (gentle ? !attached() || !fallLock : !attached()), "motors still on"); });
+        then(t + 9000, [=] { check(!tailPulse && !gettingUp && (gentle || !attached()), "it starts again"); });
+        run(t + 9100);
+      });
+  for (int t : {6100, 7000, 8800})
+    trial("picked up at " + std::to_string(t), [&] {
+      fallsOnItsBack(1);
+      say(6000, "p getup");
+      then(t, [] { world.carried = 80; });
+      then(t + 2000, [] { world.carried = 0; });
+      neverMoves("in the hand", 4300, 30000);
+      run(30100);
+    });
+  for (int speed : {15, 40})
+    trial("turned slowly by a hand, " + std::to_string(speed), [&] {  // around a level axis: turnRate stays 0
+      static float turn;
+      turn = speed;
+      fallsOnItsBack(1);
+      say(6000, "p getup");
+      every(6200, 12000, 10, [] {
+        world.rolled = fmodf((world.ms - 7200) / 1000.0f, 1.6f) < 0.8f ? turn : -turn;
+        world.tilt += world.rolled * 0.01f;
+      });
+      then(12000, [] { world.rolled = 0; });
+      neverMoves("in the hand", 4300, 30000);
+      run(30100);
+    });
+  for (int t : {9500, 11000, 12500, 15000})
+    trial("the sensor goes silent at " + std::to_string(t), [&] {
+      fallsOnItsBack(1);
+      say(6000, "p getup");
+      then(t, [] { world.sensor = false; });
+      then(t + 700, [] { check(allLimp(), "it goes on blind"); });
+      neverMoves("blind", t + 700, 40000);
+      run(40100);
+    });
+  trial("upright it does nothing", [] {
+    say(5, "u 1");
+    say(10, "p up");
+    say(4000, "p getup");
+    then(9000, [] { check(attached() == 8 && standing() && !tailPulse && currentCommand == "", "it does something"); });
+    run(9100);
+  });
+  trial("switched on upside down", [] {
+    world.tilt = 150;
+    say(5, "u 2");
+    say(4000, "p getup");
+    neverMoves("it does not know what upright is", 100, 20000);
+    run(20100);
+  });
+  trial("turned over in the hand before its first order", [] {
+    say(5, "u 2");
+    then(2900, [] { world.carried = 80; });
+    then(3000, [] { world.tilt = 150; });
+    then(3300, [] { world.carried = 0; });
+    say(3700, "p getup");  // it takes 2 seconds to learn that this is how it rests now
+    say(5000, "p getup");
+    every(3500, 9000, 50, [] { check(world.face.find("HANDS OFF") && world.face.find("VIA MANI"), "it has accepted the order"); });
+    neverMoves("nobody has asked it anything yet", 100, 20000);
+    run(20100);
+  });
+  trial("by itself, once per fall", [] {
+    fallsOnItsBack(2);
+    every(4300, 9500, 20, [] { check(allLimp(), "it does not wait"); });
+    then(8000, [] { check(world.face.find("HANDS OFF") == 0 || world.face.find("VIA MANI") == 0, "it does not warn"); });
+    then(12500, [] { check(gettingUp && attached() == 8 && tailPulse, "it does not start by itself"); });
+    neverMoves("after three tries", 31000, 90000);
+    run(90100);
+  });
+  trial("mode 1 never by itself", [] {
+    fallsOnItsBack(1);
+    neverMoves("without an order", 4300, 60000);
+    run(60100);
+  });
+  trial("other orders while it gets up", [] {
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    say(9800, "p bow");
+    hold(10000, 11000, "0 1");
+    then(11500, [] { check(gettingUp && currentCommand == "getup", "an order has cut it"); });
+    turnsOverAt(1, 6000);
+    then(18000, [] { check(standing() && !fallLock, "it is not standing"); });
+    run(18100);
+  });
+}
+
+// ---- What it does when nobody gives it orders (life.h)
+const unsigned long MIN = 60000;
+
+void eachMs(unsigned long from, unsigned long to, unsigned long step, std::function<void()> what) {
+  if (from < to) then(from, [=] { what(); eachMs(from + step, to, step, what); });
+}
+
+void neverByItself(const std::string &when, unsigned long from, unsigned long to) {
+  eachMs(from, to, 3, [=] { if (attached() || currentCommand != "") check(false, when + ": it moves at " + std::to_string(world.ms - 1000)); });
+  then(to, [=] { check(!attached(), when + ": motors on"); });
+}
+
+// An order at 1 s, then it lies down: from 10 s on nobody touches it.
+void usedAndLeft(int mode) {
+  say(5, "j " + std::to_string(mode));
+  say(1000, "p up");
+  say(5000, "p down");
+}
+
+bool warns() { return world.face == "STRETCH" || world.face == "MI STIRO"; }
+
+int alones = 0;  // how many times it has started by itself
+void countAlones(unsigned long from, unsigned long to) {
+  static unsigned long since = 0, seen = 0;
+  eachMs(from, to, 10, [] {
+    bool now = currentCommand == "alone";
+    if (now && world.ms - seen > 1000) alones++, since = world.ms;  // between its two parts there is a short pause
+    if (now) seen = world.ms;
+    if (now && world.ms - since < 2950) check(!attached() && (warns() || world.ms - since < 60), "it does not say it first: " + world.face);
+    if (currentCommand != "" && !now) check(false, "it does " + currentCommand);
+  });
+}
+
+// The home router restarts in the middle of the night: joining again is not an order.
+void routerRestarts() {
+  for (int mode : {0, 1, 2})
+    trial("alone in mode " + std::to_string(mode) + ", the router restarts", [=] {
+      homeSsid = "home";
+      WiFi.state = WL_CONNECTED;
+      usedAndLeft(mode);
+      then(30 * MIN, [] { WiFi.state = WL_DISCONNECTED, world.wifiTries = 0; });
+      static bool shown;
+      eachMs(30 * MIN + 50, 36 * MIN, 50, [] {
+        static int tries = 0;
+        if (world.wifiTries > tries && ++tries == 2) WiFi.state = WL_CONNECTED;  // the router answers while the robot tries
+        shown |= showingWifiInfo;
+      });
+      neverByItself("router", 29 * MIN, 45 * MIN);
+      then(45 * MIN, [] { check(shown, "it has not joined again: this trial proves nothing"); });
+      run(45 * MIN + 100);
+    });
+}
+
+// A program that arrived without the cable is kept only when it has shown that it works.
+void onTrial() {
+  auto kept = [](unsigned long ms, int n) { then(ms, [=] { check(programsKept == n, "kept " + std::to_string(programsKept) + " times at " + std::to_string(world.ms)); }); };
+  trial("new program, at home: kept after a minute", [=] {
+    check(verifyRollbackLater(), "the core keeps it at once");
+    WiFi.state = WL_CONNECTED;
+    kept(58000, 0);
+    kept(63000, 1);
+    kept(300000, 1);
+    run(300100);
+  });
+  trial("new program, nobody can reach it: not kept", [=] {
+    WiFi.state = WL_DISCONNECTED;
+    kept(300000, 0);
+    then(300100, [] { WiFi.state = WL_CONNECTED; });
+    kept(302000, 1);
+    run(302100);
+  });
+  trial("new program: not in the middle of a move", [=] {
+    WiFi.state = WL_CONNECTED;
+    say(50000, "p dance");
+    kept(100000, 0);
+    say(100100, "s");
+    kept(103000, 1);
+    run(103100);
+  });
+}
+
+void remembers() {
+  trial("the choices are still there after the power-on", [] {
+    for (const char *m : {"u 1", "j 2", "o 1", "D 0", "G 1", "L 1", "t 1", "l 2"}) say(1000, m);
+    then(2000, [] {
+      tailMode = lifeMode = roofMode = gripMode = longLegs = 0, frontMode = 1;
+      setup();
+      check(tailMode == 1 && lifeMode == 2 && roofMode == 1 && frontMode == 0 && gripMode == 1 && longLegs == 1, "forgotten");
+      check(!attached() && !gripPulse && !panPulse && !tailPulse, "something moves at power-on");
+    });
+    run(2100);
+  });
+}
+
+void ownLife() {
+  trial("off from the factory", [] {
+    say(1000, "p up");
+    say(5000, "p down");
+    neverByItself("off", 9000, 12 * MIN);
+    then(5 * MIN, [] { check(!lifeMode && eyeMode != EYES_SLEEPY, "it looks sleepy"); });
+    then(6 * MIN, [] { check(screenOff, "the screen is on"); });
+    then(7 * MIN, [] { world.bump = 0.6f; });
+    then(7 * MIN + 300, [] { world.bump = 0; });
+    then(7 * MIN + 1000, [] { check(screenOff, "it wakes up"); });
+    run(12 * MIN + 100);
+  });
+  for (float knock : {0.3f, 0.6f})
+    trial("screen only, knock " + std::to_string(knock), [&] {
+      usedAndLeft(1);
+      neverByItself("screen only", 9000, 12 * MIN);
+      then(3 * MIN, [] { check(raccoonOn && lowPower && !screenOff, "not at rest"); });
+      then(4 * MIN + 30000, [] { check(eyeMode == EYES_SLEEPY && !screenOff, "not sleepy"); });
+      then(5 * MIN + 30000, [] { check(screenOff, "the screen is on"); });
+      then(7 * MIN, [=] { world.bump = knock; });
+      then(7 * MIN + 300, [] { world.bump = 0; });
+      then(7 * MIN + 1000, [] { check(!screenOff && !lowPower && eyeMode == EYES_SURPRISED, "a touch does not wake it"); });
+      then(7 * MIN + 5000, [] { check(raccoonOn && !screenOff, "the resting face does not come back"); });
+      then(11 * MIN + 30000, [] { check(eyeMode == EYES_SLEEPY, "it does not get sleepy again"); });
+      run(12 * MIN + 100);
+    });
+  trial("a light knock is not a touch", [] {
+    usedAndLeft(1);
+    then(7 * MIN, [] { world.bump = 0.15f; });
+    then(7 * MIN + 300, [] { world.bump = 0; });
+    then(8 * MIN, [] { check(screenOff, "it wakes up for nothing"); });
+    run(8 * MIN + 10);
+  });
+  trial("legs: three times, then it sleeps", [] {
+    usedAndLeft(2);
+    countAlones(9000, 25 * MIN);
+    then(80000, [] { check(alones == 0, "too early"); });
+    then(120000, [] { check(alones == 1 && !attached() && raccoonOn, "after the first: " + std::to_string(alones) + ", motors " + std::to_string(attached())); });
+    then(9 * MIN, [] { check(alones == 3 && !attached(), "not three: " + std::to_string(alones)); });
+    then(12 * MIN, [] { check(screenOff && lowPower, "it does not fall asleep"); });
+    then(25 * MIN - 100, [] { check(alones == 3, "it goes on all night: " + std::to_string(alones)); });
+    run(25 * MIN);
+  });
+  trial("an order starts the count again", [] {
+    usedAndLeft(2);
+    countAlones(9000, 60000);
+    say(2 * MIN + 40000, "f happy");
+    then(4 * MIN, [] { check(currentCommand == "" && lifeTurns == 0, "it did not listen"); });
+    run(4 * MIN + 100);
+  });
+  trial("never used since power-on", [] {
+    say(5, "j 2");
+    neverByItself("never used", 100, 12 * MIN);
+    run(12 * MIN + 100);
+  });
+  for (int t : {8000, 40000})
+    trial("after a STOP at " + std::to_string(t), [&] {
+      usedAndLeft(2);
+      say(t, "s");
+      neverByItself("after a STOP", 9000, 12 * MIN);
+      run(12 * MIN + 100);
+    });
+  for (int t : {500, 2900, 3500, 5000, 8000, 11000})
+    for (const char *how : {"s", "web"})
+      trial(std::string("STOP by ") + how + " while it stretches, " + std::to_string(t), [&] {
+        usedAndLeft(2);
+        static bool done = false;
+        eachMs(80000, 120000, 1, [=] {
+          if (done || currentCommand != "alone") return;
+          done = true;
+          unsigned long now = world.ms - 1000;
+          if (how[0] == 's') say(now + t, "s");
+          else web(now + t, "/cmd?stop=1");
+          mustBeCut("STOP", now + t + 100, now + t + 10000);
+          neverByItself("after that STOP", now + t + 200, 12 * MIN);
+        });
+        run(12 * MIN + 100);
+        check(done, "it never started");
+      });
+  struct {
+    const char *name;
+    std::function<void()> begin, end;
+  } hands[] = {{"tilted", [] { world.tilt = 20; }, [] { world.tilt = 0; }},
+               {"turned slowly", [] {  // a hand is never steady; a steady turn would be taken for the zero of the gyroscope
+                  eachMs(world.ms - 1000 + 10, 3 * MIN, 50, [] { world.carried = 6 * sinf(world.ms / 400.0f); });
+                }, [] { world.carried = 0; }},
+               {"shaken", [] { world.bump = 0.1f; }, [] { world.bump = 0; }}};
+  for (auto &h : hands) {
+    trial(std::string("in the hand: ") + h.name, [&] {
+      usedAndLeft(2);
+      then(60000, h.begin);
+      then(3 * MIN, h.end);
+      neverByItself("in the hand", 9000, 3 * MIN + 29000);
+      then(3 * MIN + 29000, [] { check(alones == 0, "too early"); });
+      run(3 * MIN + 29100);
+    });
+    trial(std::string("taken while it warns: ") + h.name, [&] {
+      usedAndLeft(2);
+      static bool done = false;
+      eachMs(80000, 120000, 1, [=] {
+        if (done || currentCommand != "alone") return;
+        done = true;
+        then(world.ms - 1000 + 1500, [=] { h.name[0] == 's' ? (void)(world.bump = 0.3f) : h.begin(); });
+        then(world.ms - 1000 + 1500, [=] { if (h.name[1] == 'u') world.carried = 30; });
+        eachMs(world.ms - 1000 + 20, world.ms - 1000 + 9000, 10, [] { check(!attached(), "it moves in the hand"); });
+        then(world.ms - 1000 + 2500, [] { check(currentCommand == "" && !warns(), "it still wants to stretch"); });
+      });
+      run(120000);
+      check(done, "it never started");
+    });
+  }
+  trial("standing, fallen, flat battery", [] {
+    say(5, "j 2");
+    say(1000, "p up");
+    eachMs(9000, 4 * MIN, 50, [] { check(currentCommand == "", "it starts from standing"); });
+    run(4 * MIN + 100);
+  });
+  trial("flat battery", [] {
+    usedAndLeft(2);
+    say(8000, "c 5.5");
+    neverByItself("flat battery", 9000, 12 * MIN);
+    run(12 * MIN + 100);
+  });
+  trial("wrong settings", [] {
+    say(5, "j 2");
+    say(200, "j 3");
+    say(300, "j");
+    then(400, [] { check(lifeMode == 2, "a wrong value counts"); });
+    run(500);
+  });
+  trial("something: on the spot, never twice the same", [] {
+    say(1000, "p up");
+    static std::string last;
+    static std::map<std::string, int> seen;
+    for (int i = 0; i < 40; i++) {
+      say(5000 + i * 16000, "p something");
+      then(5000 + i * 16000 + 300, [] {
+        std::string now = currentCommand.c_str();
+        check(now != last && std::string(" stretch wag wave bow cute shrug point shake ").find(" " + now + " ") != std::string::npos, "it does '" + now + "' after '" + last + "'");
+        last = now;
+        seen[now]++;
+      });
+      say(5000 + i * 16000 + 14000, "p up");
+    }
+    then(5000 + 40 * 16000, [] { check(seen.size() == 8, "only " + std::to_string(seen.size()) + " different moves"); });
+    run(5100 + 40 * 16000);
+  });
+  trial("demo, whole", [] {
+    say(1000, "p demo");
+    static int moods = 0;
+    static uint8_t mood = 0;
+    eachMs(1000, 60000, 20, [] { if (currentCommand == "demo" && eyeMode != mood) mood = eyeMode, moods++; });
+    then(12000, [] { check(currentCommand == "demo", "it ends too early"); });
+    then(60000, [] { check(currentCommand == "" && !attached() && moods >= 5, "not at rest, or parts missing: " + std::to_string(moods) + " " + currentCommand); });
+    run(60100);
+  });
+  trial("demo, the phone leaves while it says hello", [] {
+    say(1000, "p demo");
+    leave(1800);
+    then(5000, [] { check(currentCommand == "" && raccoonOn && !attached(), "the text stays: " + world.face); });
+    run(5100);
+  });
+  for (int t = 1200; t < 40000; t += 1700)
+    trial("demo, STOP at " + std::to_string(t), [&] {
+      say(1000, "p demo");
+      say(t, "s");
+      mustBeCut("STOP", t + 100, t + 15000);
+      run(t + 15100);
+    });
+  for (int t : {4000, 9000, 15000})
+    trial("demo, another order at " + std::to_string(t), [&] {
+      say(1000, "p demo");
+      say(t, "p bow");
+      then(t + 1500, [] { check(currentCommand == "bow", "it does not listen: " + currentCommand); });
+      run(t + 1600);
+    });
+}
+
+// ---- The distance sensor in the nose (front.h)
+void wallAhead(bool l1x) {
+  static float pose[8];
+  static bool moved;
+  auto wall = [](int from) { world.front = from; };
+  auto boot = [=](int from) {  // power-on with the sensor in its place
+    world.front = from;
+    world.frontIsL1X = l1x;
+    frontBegin();
+    check(frontModel == (l1x ? MODEL_L1X : MODEL_L0X), "it does not know which sensor it is");
+  };
+  auto trial = [=](const std::string &name, auto what) { ::trial((l1x ? "L1X, " : "L0X, ") + name, what); };
+  auto still = [](unsigned long from, unsigned long to) {
+    moved = false;
+    then(from, [] { for (int i = 0; i < 8; i++) pose[i] = readAngle(i); });
+    eachMs(from + 5, to, 10, [] { for (int i = 0; i < 8; i++) { moved |= fabsf(readAngle(i) - pose[i]) > 0.01f; } });
+  };
+  trial("stops in front of a wall, the legs where they are", [&] {
+    boot(2000);
+    hold(1000, 9000, "0 1");
+    then(5000, [=] { wall(250); });
+    still(5160, 9000);
+    then(8900, [] {
+      check(!moved, "the legs still move");
+      check(attached() == 8 && currentCommand == "drive", "the motors go off: it could fall");
+    });
+    then(12000, [] { check(currentCommand == "" && standing(), "it does not go back to standing: " + currentCommand); });
+    run(12100);
+    check(world.biggestStep < 25, "the legs jump: " + std::to_string(world.biggestStep));
+  });
+  for (const char *way : {"0 -1", "1 0"})
+    trial(std::string("from the wall it still goes ") + way, [&] {
+      boot(200);
+      hold(1000, 6000, way);
+      still(4000, 5900);
+      then(5950, [] { check(moved, "it does not move"); });
+      run(9000);
+    });
+  trial("the wall goes away, it walks on", [&] {
+    boot(200);
+    hold(1000, 9000, "0 1");
+    then(5000, [=] { wall(320); });  // between the two limits: still
+    still(5100, 6000);
+    then(6050, [=] { check(!moved, "it starts again too early"); wall(900); });
+    still(6400, 8000);
+    then(8100, [] { check(moved, "it does not start again"); });
+    run(10000);
+    check(world.biggestStep < 25, "the legs jump: " + std::to_string(world.biggestStep));
+  });
+  trial("one wrong reading is not a wall", [&] {
+    boot(2000);
+    hold(1000, 6000, "0 1");
+    then(4000, [=] { wall(100); });
+    then(4030, [=] { wall(2000); });
+    still(4060, 5900);
+    then(5950, [] { check(moved && !frontClose, "it has stopped"); });
+    run(8000);
+  });
+  trial("a move by itself gives up", [&] {
+    boot(200);
+    say(1000, "p race");
+    then(9000, [] { check(currentCommand == "" && standing(), "it is still racing: " + currentCommand); });
+    run(9100);
+  });
+  trial("switched off, silent sensor, no sensor", [&] {
+    boot(200);
+    say(500, "D 0");
+    hold(1000, 5000, "0 1");
+    still(3000, 4900);
+    then(4950, [] { check(moved, "it stops though it is off "); });
+    say(6000, "D 1");
+    then(7000, [=] { wall(-1); });
+    hold(8000, 12000, "0 1");
+    then(10000, [] { moved = false; });
+    still(10050, 11900);
+    then(11950, [] { check(moved && frontMm == -1, "a silent sensor stops it"); });
+    run(14000);
+  });
+  trial("STOP while it stands in front of a wall", [&] {
+    boot(200);
+    hold(1000, 6000, "0 1");
+    say(4000, "s", 1);
+    eachMs(4060, 9000, 10, [] { check(!attached(), "motors on after the STOP"); });
+    run(9100);
+  });
+  if (!l1x) return;
+  // The L1X says apart whether its number can be trusted.
+  for (int nothing : {2, 4, 7})
+    trial("nothing in sight, status " + std::to_string(nothing), [&] {
+      boot(2000);
+      hold(1000, 6000, "0 1");
+      then(3000, [=] { world.frontStatus = nothing, world.front = 120; });
+      still(3100, 5900);
+      then(5950, [] { check(moved && frontMm == FRONT_NOTHING, "it stops for a number that means nothing"); });
+      run(8000);
+    });
+  for (int near : {1, 3, 6, 13})
+    trial("something near, status " + std::to_string(near), [&] {
+      boot(2000);
+      hold(1000, 6000, "0 1");
+      then(3000, [=] { world.frontStatus = near, world.front = 90; });
+      still(3300, 5900);
+      then(5950, [] { check(!moved && frontClose, "it goes on against it: " + std::to_string(frontMm)); });
+      run(8000);
+    });
+}
+
+void noSensorAhead() {
+  for (bool l1x : {false, true})
+    trial(l1x ? "no distance sensor, L1X" : "no distance sensor, L0X", [=] {
+      world.front = 0, world.frontIsL1X = l1x;
+      frontBegin();
+      hold(1000, 5000, "0 1");
+      then(4000, [] { check(!frontModel && frontMm == -1 && frontState() == -1 && currentCommand == "drive", "it finds one"); });
+      run(7000);
+    });
+}
+
+// ---- The gripper (grip.h)
+void gripper() {
+  static bool same;
+  static float pose[8];
+  auto isPose = [](const float *p) {
+    for (int i = 0; i < 8; i++)
+      if (fabsf(readAngle(i) - p[i]) > 1) return false;
+    return true;
+  };
+  trial("limp until somebody asks, and not there from the factory", [] {
+    say(500, "K o");
+    say(1000, "p pick");
+    then(1500, [] { check(!gripOn && !gripPulse && currentCommand == "", "it moves without being there"); });
+    say(2000, "G 1");
+    eachMs(2050, 5000, 20, [] { check(!gripPulse, "it moves by itself"); });
+    say(5100, "K o");
+    then(6500, [] { check(gripPulse == 1923 && gripState() == 2, "not open: " + std::to_string(gripPulse)); });
+    say(7000, "K c");
+    then(7300, [] { check(gripPulse > 1030 && gripPulse < 1900, "it jumps"); });
+    then(8500, [] { check(gripPulse == 1024 && gripState() == 3, "not closed: " + std::to_string(gripPulse)); });
+    say(9000, "K");
+    then(9100, [] { check(!gripPulse && gripState() == 1, "it does not let go"); });
+    run(9200);
+  });
+  trial("the width it is told", [] {
+    gripMode = 1;
+    float before = -1e9;
+    for (int mm = -4; mm <= 64; mm++) {
+      float t = gripCrankFor(mm);
+      check(t > before, "the crank goes back at " + std::to_string(mm) + " mm");
+      check(fabsf(2 * (11.5f + 28 * sinf(t * PI / 180) - 4) - mm) < 0.1f, "wrong width at " + std::to_string(mm) + " mm");
+      before = t;
+    }
+    for (const char *m : {"K nan", "K x", "K inf", "K ", "Ko", "K 500", "K -9"}) say(1000, m);
+    then(3000, [] { check(gripWidth >= GRIP_TIGHT && gripWidth <= GRIP_WIDE && (!gripPulse || (gripPulse >= 1020 && gripPulse <= 1930)), "nonsense counts"); });
+    run(3100);
+  });
+  trial("it pushes less once arrived, and lets go after two minutes", [] {
+    gripMode = 1;
+    say(1000, "K o");
+    say(3000, "K c");
+    then(3900, [] { check(!gripGentle, "gentle too early"); });
+    then(5000, [] { check(gripGentle && gripOn, "still at full strength"); });
+    then(122000, [] { check(gripOn, "it lets go too early"); });
+    then(125000, [] { check(!gripOn && !gripPulse, "the motor stays under load"); });
+    run(125100);
+  });
+  trial("picks up, carries, puts down", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    say(4000, "p pick");
+    eachMs(4000, 4900, 10, [] {  // all open the fingers are where the front legs stand
+      check(gripWidth != GRIP_WIDE || (readAngle(0) < 121 && readAngle(2) > 59), "it opens before the hips are out of the way");
+    });
+    then(6200, [=] { check(gripWidth == GRIP_WIDE, "closed while it goes down"); });
+    then(6400, [=] { check(isPose(PICK_LOW) && gripState() == 2, "not down with the fingers open"); });
+    then(7450, [=] { check(isPose(PICK_LOW) && gripPulse == 1024, "it gets up before it has closed"); });
+    then(9500, [=] { check(isPose(PICK_CARRY) && gripState() == 3 && currentCommand == "" && attached() == 8, "it does not carry"); });
+    say(9600, "m 2");
+    hold(9700, 13000, "0 -1");
+    eachMs(9800, 13000, 50, [] { check(gripState() == 3, "it drops it while walking"); });
+    say(15000, "p place");
+    then(16150, [=] { check(isPose(PICK_LOW) && gripState() == 3, "it opens in the air"); });
+    eachMs(16200, 19900, 10, [] {
+      check(gripPulse < 1500 || readAngle(0) < 121, "the hips go back with the fingers all open");
+    });
+    then(19900, [=] { check(standing() && gripState() == 2 && gripWidth == GRIP_WALK && currentCommand == "", "it does not put it down"); });
+    run(20000);
+    check(world.biggestStep < 25, "the legs jump: " + std::to_string(world.biggestStep));
+  });
+  for (int t : {4200, 5000, 6300, 6900, 7800})
+    trial("STOP while it picks up, at " + std::to_string(t), [&] {
+      gripMode = 1;
+      say(1000, "p up");
+      say(4000, "p pick");
+      say(t, "s", 1);
+      eachMs(t + 60, t + 6000, 20, [] { check(!attached() && !gripPulse && currentCommand == "", "it goes on after the STOP"); });
+      run(t + 6100);
+    });
+  trial("another order while it picks up", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    say(4000, "p pick");
+    say(6300, "p cute");
+    then(6500, [] { check(currentCommand == "cute", "it does not listen: " + currentCommand); });
+    then(16000, [] { check(standing() && currentCommand == "", "it stays down: " + currentCommand); });
+    run(16100);
+  });
+  for (int t : {4300, 5300, 6300, 7300})
+    trial("the phone goes away while it picks up, at " + std::to_string(t), [&] {
+      gripMode = 1;
+      say(1000, "p up");
+      say(4000, "p pick");
+      leave(t);
+      then(t + 6000, [] { check(standing() && currentCommand == "", "it stays down: " + currentCommand); });
+      run(t + 6100);
+    });
+  trial("not the moves that push it into the floor", [&] {
+    gripMode = 1;
+    say(1000, "p up");
+    int t = 4000;
+    for (const char *m : {"bow", "pushup", "worm", "shake", "dance", "freaky", "level"}) {
+      say(t, std::string("p ") + m);
+      then(t + 200, [=] { check(currentCommand == "", std::string("it does it: ") + m); });
+      t += 300;
+    }
+    for (const char *m : {"stretch", "race", "demo", "box", "wag", "pick"}) check(possible(m), std::string("it refuses ") + m);
+    for (int i = 0; i < 60; i++) check(possible(somethingToDo().c_str()), "it would choose one of them by itself");
+    run(t + 100);
+  });
+  trial("its servo in front of the nose is not a wall", [&] {
+    gripMode = 1;
+    world.front = 30, world.frontIsL1X = false;
+    frontBegin();
+    hold(1000, 5000, "0 1");
+    same = true;
+    then(3000, [] { for (int i = 0; i < 8; i++) pose[i] = readAngle(i); });
+    eachMs(3100, 4900, 10, [] { for (int i = 0; i < 8; i++) same &= fabsf(readAngle(i) - pose[i]) < 0.01f; });
+    then(4950, [] { check(!same && frontState() == -1, "it does not walk"); });
+    run(7000);
+  });
+  trial("walks with the fingers narrow, slower while it holds", [] {
+    gripMode = 1;
+    say(500, "K o");
+    hold(2000, 6000, "0 1");
+    then(4000, [] { check(gripWidth == GRIP_WALK && gripState() == 2, "wide open among the legs: " + std::to_string(gripWidth)); });
+    run(8000);
+  });
+  for (const char *m : {"home", "spin", "cute", "drive"})
+    trial(std::string("the fingers go narrow for ") + m, [=] {
+      gripMode = 1;
+      say(500, "p up");
+      say(3000, "K o");
+      if (std::string(m) == "drive") hold(5000, 8000, "1 0");
+      else say(5000, std::string("p ") + m);
+      then(5700, [] { check(gripWidth == GRIP_WALK, "wide open among the legs: " + std::to_string(gripWidth)); });
+      run(8000);
+    });
+  for (bool holds : {false, true})
+    trial(holds ? "with something in its fingers it does not run" : "with nothing in its fingers it runs", [=] {
+      static float turns, before;
+      static bool ran;
+      gripMode = 1;
+      say(500, holds ? "K c" : "K 16");
+      say(900, "m 2");
+      hold(1000, 9000, "0 1");
+      eachMs(4000, 9000, 10, [] {
+        if (before) turns += fmodf(phase - before + 4 * PI, 2 * PI) / (2 * PI);
+        before = phase;
+        ran |= eyeMode == EYES_RUN;
+      });
+      then(9050, [=] {
+        float rate = turns / 5;
+        check(holds ? rate > 1 && rate < GRIP_RATE + 0.1f && !ran : rate > 2 && ran, "steps a second: " + std::to_string(rate));
+      });
+      run(11000);
+    });
+  trial("a fall opens it", [] {
+    gripMode = 1;
+    say(500, "K c");
+    say(1000, "p up");
+    then(6000, [] { world.tilt = 80; });
+    then(9000, [] { check(!gripOn && !gripPulse, "it still holds"); });
+    run(9100);
+  });
+}
+
+// ---- The camera that turns (pan.h)
+void cameraTurns() {
+  static float worst;
+  static auto watch = [](unsigned long from, unsigned long to) {
+    static float last;
+    static bool was;
+    worst = 0;
+    eachMs(from, to, 10, [] {
+      if (panPulse && was) worst = max(worst, fabsf(panAngle - last));
+      check(!panPulse || panPulse == 1500 + (int)lroundf(panAngle * 1000 / 90), "the pulse is wrong");
+      was = panPulse, last = panAngle;
+    });
+  };
+  trial("limp until somebody asks", [] {
+    say(1000, "p up");
+    hold(3000, 6000, "0 1");
+    say(8000, "p down");
+    eachMs(10, 30000, 20, [] { check(!panPulse && !panOn, "it moves by itself"); });
+    run(30100);
+  });
+  for (int to : {60, -80, 7})
+    trial("turns to " + std::to_string(to), [&] {
+      watch(900, 9000);
+      say(1000, "v " + std::to_string(to));
+      then(1000 + abs(to) * 1000 / 60 - 100, [=] { check(panAngle != to, "too fast"); });
+      then(1000 + abs(to) * 1000 / 60 + 150, [=] { check(panAngle == to && panPulse, "not there: " + std::to_string(panAngle)); });
+      run(9100);
+      check(worst < 3.1f, "it jumps by " + std::to_string(worst));
+    });
+  trial("too far, and nonsense", [] {
+    say(1000, "v 500");
+    then(4000, [] { check(panAngle == 80, "past the end: " + std::to_string(panAngle)); });
+    for (const char *m : {"v nan", "v x", "v inf", "v ", "vs"}) say(4100, m);
+    then(7000, [] { check(panAngle == 80 && panGoal == 80, "nonsense counts: " + std::to_string(panGoal)); });
+    run(7100);
+  });
+  for (const char *how : {"s", "web"})
+    for (int t : {1200, 1700, 3500})
+      trial(std::string("STOP by ") + how + " at " + std::to_string(t), [&] {
+        say(1000, "v s");
+        if (how[0] == 's') say(t, "s");
+        else web(t, "/cmd?stop=1");
+        eachMs(t + 60, t + 20000, 10, [] { check(!panPulse && !panOn, "it goes on after the STOP"); });
+        then(t + 21000, [] { check(fabsf(panAngle) < 90, "?"); });
+        say(t + 21000, "v 10");
+        then(t + 25000, [] { check(panAngle == 10, "no new order after a STOP"); });
+        run(t + 25100);
+      });
+  trial("fallen", [] {
+    say(500, "p up");
+    say(3000, "v 80");
+    then(3500, [] { world.tilt = 90; });
+    eachMs(4500, 20000, 20, [] { check(!panPulse, "it turns lying on its side"); });
+    say(6000, "v -40");
+    run(20100);
+  });
+  trial("lying down it lets go", [] {
+    say(1000, "v 60");
+    then(11500, [] { check(panPulse, "too early"); });
+    then(12500, [] { check(!panPulse && panAngle == 60, "it never lets go"); });
+    watch(13000, 18000);
+    say(14000, "v 0");
+    then(14100, [] { check(panAngle > 50, "it does not start from where it was"); });
+    then(16000, [] { check(panAngle == 0, "it does not come back"); });
+    run(18100);
+    check(worst < 3.1f, "it jumps by " + std::to_string(worst));
+  });
+  trial("standing it holds, then the 5 minutes", [] {
+    say(500, "p up");
+    say(3000, "v 60");
+    then(200000, [] { check(panPulse, "it lets go while standing"); });
+    then(330000, [] { check(!panPulse && !attached(), "still on after 5 minutes"); });
+    run(330100);
+  });
+  trial("sitting down does not cut it", [] {
+    say(500, "p up");
+    say(3000, "p down");
+    say(4300, "v 80");
+    then(6500, [] { check(panAngle == 80, "cut half way: " + std::to_string(panAngle)); });
+    run(6600);
+  });
+  trial("camera on the roof: gets up with it sideways, then ahead", [] {
+    static float first;
+    static bool early;
+    first = NAN, early = false;
+    say(300, "o 1");
+    say(400, "u 1");
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    eachMs(6000, 40000, 5, [] {
+      if (getUpPose == 1 && isnan(first)) first = panAngle;
+      if (gettingUp && getUpTry == 1 && getUpPose >= 1 && panAngle != 80) early = true;
+      if (getUpTry == 1 && getUpPose == 4 && gettingUp) world.tilt = 5;
+    });
+    then(40000, [] {
+      check(first == 80 && !early, "the camera is at " + std::to_string(first));
+      check(panAngle == 0 && !gettingUp && standing(), "not standing with the camera ahead: " + std::to_string(panAngle));
+    });
+    run(40100);
+  });
+  for (int stop : {4500, 6000, 7000})
+    trial("tail by itself: a STOP after the fall counts, at " + std::to_string(stop), [=] {
+      fallsOnItsBack(2);
+      say(stop, "s", 1);
+      eachMs(stop + 100, 30000, 10, [] { check(!attached() && !tailPulse, "it moves by itself after a STOP"); });
+      run(30100);
+    });
+  for (int later : {20000, 120000})
+    trial("tail by itself: put upright by hand, an old fall does not count, " + std::to_string(later), [=] {
+      fallsOnItsBack(2);
+      then(4000, [] { world.carried = 60; });
+      then(5000, [] { world.tilt = 3; });
+      then(6000, [] { world.carried = 0; });
+      then(later, [] { world.tilt = 170; });
+      eachMs(4100, later + 20000, 20, [] { check(!attached() && !tailPulse, "it moves in somebody's hands"); });
+      run(later + 20100);
+    });
+  trial("camera on the roof: while it gets up it stays sideways", [] {
+    say(300, "o 1");
+    say(400, "u 1");
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    static bool sent, moved;
+    sent = moved = false;
+    eachMs(6000, 20000, 5, [] {
+      if (getUpPose < 1 || !gettingUp) return;
+      if (!sent) say(world.ms - 1000 + 20, "v s"), say(world.ms - 1000 + 300, "v 0");
+      sent = true;
+      moved |= panAngle != 80;
+    });
+    then(20000, [] { check(sent && !moved, "the camera turns while it gets up"); });
+    run(20100);
+  });
+  for (bool roof : {true, false})
+    trial(std::string("the limit of 1.7 steps/s holds for the web requests too, camera ") + (roof ? "on" : "off"), [=] {
+      static float turns, before;
+      turns = 0;
+      say(100, roof ? "o 1" : "o 0");
+      web(200, "/setSettings?frameDelay=10");
+      web(1000, "/cmd?go=forward");
+      then(4000, [] { before = phase; });
+      eachMs(4005, 9000, 5, [] {
+        float step = phase - before;
+        turns += step < 0 ? step + 2 * PI : step;
+        before = phase;
+      });
+      then(9100, [=] {
+        float rate = turns / (2 * PI) / 5;
+        check(roof ? rate > 1.5f && rate < 1.75f : rate > 2.8f, "steps/s: " + std::to_string(rate));
+      });
+      run(9200);
+    });
+  trial("camera on the roof: B, B mirrored, A", [] {
+    static float off[4];  // the smallest distance from the last pose of the right move, tries 1 to 3
+    static const uint8_t OTHER[8] = {2, 3, 0, 1, 7, 6, 5, 4};  // the same leg on the other side
+    for (float &o : off) o = 999;
+    say(300, "o 1");
+    say(400, "u 1");
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    eachMs(6000, 40000, 5, [] {
+      if (!gettingUp || getUpPose != 4 || getUpTry < 1 || getUpTry > 3) return;
+      float worst = 0;
+      for (int i = 0; i < 8; i++) {
+        float right = getUpTry == 1   ? GET_UP_B[3].legs[i]
+                      : getUpTry == 2 ? 180 - GET_UP_B[3].legs[OTHER[i]]
+                                      : GET_UP_A[3].legs[i];
+        worst = max(worst, fabsf(readAngle(i) - right));
+      }
+      off[getUpTry] = min(off[getUpTry], worst);
+    });
+    then(40000, [] {
+      for (int n = 1; n < 4; n++)
+        check(off[n] < 2, "try " + std::to_string(n) + " is another move, off by " + std::to_string(off[n]));
+    });
+    run(40100);
+  });
+  trial("camera on the roof: STOP while it gets up", [] {
+    say(300, "o 1");
+    say(400, "u 1");
+    fallsOnItsBack(1);
+    say(6000, "p getup");
+    say(10600, "s");
+    eachMs(10700, 25000, 10, [] { check(!panPulse && !attached() && !tailPulse, "something still moves"); });
+    run(25100);
+  });
+  trial("camera on the roof: moves refused, legs limp after half a minute", [] {
+    say(300, "o 1");
+    for (const char *m : {"p wave", "p box", "p freaky"}) say(1000, m);
+    then(1500, [] { check(currentCommand == "" && !attached(), "it starts " + currentCommand); });
+    say(2000, "p up");
+    then(25000, [] { check(attached() == 8, "limp too early"); });
+    then(40000, [] { check(!attached(), "the knees stay on"); });
+    run(40100);
+  });
+  trial("a camera on the roof: no running, no worm", [] {
+    static float most;
+    most = 0;
+    say(500, "o 1");
+    say(600, "m 2");
+    say(1000, "p worm");
+    then(1500, [] { check(currentCommand == "" && !attached(), "it does the worm with the camera on"); });
+    hold(2000, 9000, "0 1");
+    eachMs(4000, 9000, 10, [] {
+      static float before = 0;
+      float step = fmodf(phase - before + 4 * PI, 2 * PI);
+      if (before && step < 1) most = max(most, step);
+      before = phase;
+    });
+    then(9500, [] { check(most > 0.05f && most < 0.45f, "it runs: " + std::to_string(most)); });
+    say(10000, "o 0");
+    say(10500, "p worm");
+    then(11500, [] { check(currentCommand == "worm", "no worm without the camera"); });
+    say(12000, "s");
+    run(13000);
+  });
+  trial("looks around while it walks", [] {
+    static float most = 0, least = 0;
+    hold(1000, 12000, "0 1");
+    say(3000, "v s");
+    eachMs(3000, 11500, 10, [] { most = max(most, panAngle), least = min(least, panAngle); });
+    then(8000, [] { check(currentCommand == "drive" && attached() == 8, "it has stopped walking"); });
+    then(11500, [] { check(most == 80 && least == -80 && panAngle == 0 && !panLook, "it has not looked everywhere: " + std::to_string(least) + " " + std::to_string(most)); });
+    run(12100);
+    check(world.biggestStep < 25, "the legs jump");
+  });
+}
+
+// The moves of the original project only say where each motor must arrive: the legs must glide there, not snap.
+void originalMoves() {
+  for (const char *m : {"swim", "point", "pushup", "bow", "cute", "freaky", "worm", "shake", "shrug", "dead", "rest", "stand"})
+    for (bool fromStanding : {false, true})
+      trial(std::string(m) + (fromStanding ? " from standing" : " from sitting") + " glides", [=] {
+        if (fromStanding) say(10, "p up");
+        then(2990, [] { world.biggestStep = world.biggestJump = world.wrongPulse = 0; });
+        say(3000, std::string("p ") + m);
+        static bool ended;
+        then(16000, [=] {
+          ended = currentCommand == "";
+          check(ended, "it never ends");
+          check(world.biggestStep < 9, "jump of " + std::to_string(world.biggestStep) + " degrees in 15 ms");
+          check(world.wrongPulse < 1, "a motor comes on " + std::to_string(world.wrongPulse) + " degrees away");
+          bool lying = !strcmp(m, "dead") || !strcmp(m, "rest");
+          for (int i = 0; i < 8; i++)
+            check(fabsf(readAngle(i) - (lying && (i > 3 || !strcmp(m, "rest")) ? 90 : STANDING[i])) < 1, "it ends in another pose");
+        });
+        run(16100);
+      });
+  // What a STOP leaves half way must not start again when a motor is tried from the cable.
+  for (int t = 0; t < 600; t += 37)
+    trial("STOP in the middle of a glide, " + std::to_string(t), [=] {
+      say(10, "p up");
+      say(3000, "p worm");
+      say(4000 + t, "s");
+      type(6000, "0 120");
+      then(7000, [] { check(attached() == 1 && fabsf(readAngle(0) - 120) < 1, std::to_string(attached()) + " motors on"); });
+      run(7100);
+    });
+  trial("the push-ups go all the way down and up", [] {
+    say(10, "p up");
+    say(3000, "p pushup");
+    static float low = 0, high = 180;
+    static int times = 0;
+    static bool down = false;
+    eachMs(3000, 9000, 5, [] {
+      low = max(low, readAngle(L3)), high = min(high, readAngle(L3));
+      if (!down && readAngle(L3) > 85) down = true, times++;
+      if (down && readAngle(L3) < 5) down = false;
+    });
+    then(9010, [] { check(low > 89 && high < 1 && times == 5, "from " + std::to_string(high) + " to " + std::to_string(low) + ", " + std::to_string(times) + " times"); });
+    run(9100);
+  });
+}
+
+// The fourth number of the stick: to the side without turning.
+void sideways() {
+  auto place = [](const char *stick, const char *speed, std::function<void()> what) {
+    trial(std::string("stick ") + stick + ", speed " + speed, [=] {
+      say(2000, std::string("m ") + speed);
+      say(2010, "p up");
+      then(3990, [] { world.biggestStep = 0; });
+      hold(4000, 8000, stick);
+      then(7900, [] { check(currentCommand == "drive", "it does not walk"); });
+      then(9500, [=] {
+        check(world.biggestStep < 15, "jump of " + std::to_string(world.biggestStep));
+        check(standing() && currentCommand == "", "it does not stop");
+        what();
+      });
+      run(9600);
+    });
+  };
+  place("0 0 0 1", "1", [] { check(placeX > 30 && fabsf(placeY) < 1, "to the right it goes to " + cm(placeX, placeY)); });
+  place("0 0 0 -1", "2", [] { check(placeX < -50 && fabsf(placeY) < 1, "to the left it goes to " + cm(placeX, placeY)); });
+  place("0 0.7 0 0.7", "1", [] { check(placeX > 15 && placeY > 20, "ahead and to the right it goes to " + cm(placeX, placeY)); });
+  place("0 -0.7 0 0.7", "1", [] { check(placeX > 15 && placeY < -20, "back and to the right it goes to " + cm(placeX, placeY)); });
+  trial("sideways the diagonals push opposite ways", [] {
+    say(2000, "p up");
+    hold(4000, 8000, "0 0 0 1");
+    eachMs(6000, 7900, 10, [] {
+      // Hips: R1 and L2 go ahead with a larger angle, L1 and R2 with a smaller one. Never beyond what the frame allows.
+      for (int i : {R1, R2, L1, L2}) check(fabsf(readAngle(i) - 90) > 5 && fabsf(readAngle(i) - 90) < 81, "a hip at " + std::to_string(readAngle(i)));
+    });
+    run(8000);
+  });
+  for (float drift : {-12.0f, 12.0f})  // the floor turns it towards the side where it goes, or the other way round
+    trial("sideways it learns to go straight, drift " + std::to_string(drift), [=] {
+      say(2000, "p up");
+      static float turned = 0, first = 0;
+      static bool walks = false;
+      world.turning = [=]() -> float {
+        if (!walks) return 0;
+        // Degrees/s to the left: what the floor does, less what front and rear do.
+        return -drift * walkAcross - 40 * (walkX + acrossTwist * walkAcross);
+      };
+      eachMs(3990, 20000, 10, [] { walks = currentCommand == "drive"; });
+      hold(4000, 9000, "0 0 0 1");
+      then(8900, [] { first = heading; });
+      hold(11000, 15000, "0 0 0 -1");
+      then(10900, [] { turned = heading; });
+      then(14900, [] {
+        check(fabsf(first) < 8, "the first time it turns by " + std::to_string(first));
+        check(fabsf(heading - turned) < 5, "the second time by " + std::to_string(heading - turned));
+        check(fabsf(acrossTwist) > 0.1f, "it has learned nothing");
+      });
+      run(16000);
+    });
+  trial("the crab runs to both sides and comes back", [] {
+    say(2000, "p up");
+    say(4000, "p crab");
+    static float right = 0, left = 0;
+    eachMs(4000, 11000, 20, [] { right = max(right, placeX), left = min(left, placeX); });
+    then(5000, [] { check(currentFaceName == "crab", "its face is " + currentFaceName); });
+    then(11000, [] {
+      check(right > 10 && left < -10, "from " + std::to_string(left) + " to " + std::to_string(right));
+      check(hypotf(placeX, placeY) < 5 && standing() && currentCommand == "", "it ends at " + cm(placeX, placeY));
+      check(currentFaceName != "crab", "it still has the face of the crab");
+    });
+    run(11100);
+  });
+  trial("the face of the crab goes away when it walks ahead again", [] {
+    say(2000, "p up");
+    hold(4000, 5500, "0 0 0 1");
+    then(5400, [] { check(currentFaceName == "crab" && !eyeMode, "sideways its face is " + currentFaceName); });
+    hold(5500, 7000, "0 1 0");
+    then(6900, [] { check(eyeMode == EYES_DRIVE, "ahead it has other eyes"); });
+    run(7100);
+  });
+  trial("sideways: the phone goes silent", [] {
+    say(2000, "p up");
+    hold(4000, 5000, "0 0 0 1");
+    then(5900, [] { check(currentCommand == "" && standing(), "it goes on"); });
+    run(6000);
+  });
+  for (const char *wrong : {"0 0 0 nan", "0 0 7 1", "0 0 0 0"})
+    trial(std::string("stick ") + wrong, [=] {
+      say(2000, "p up");
+      hold(4000, 5000, wrong);
+      then(4900, [] { check(currentCommand == "" && standing() && !placeX, "it walks"); });
+      run(5000);
+    });
+}
+
+void fasterTurns() {
+  static int raised;
+  auto steps = [](const std::string &move) {
+    trial("steps of " + move, [&] {
+      bodyOnFloor(30000);
+      say(2000, "p up");
+      say(4000, "p " + move);
+      raised = 0;
+      eachMs(4500, 6000, 5, [] {
+        static bool up = false;
+        bool now = readAngle(L3) > 25;
+        raised += now && !up;
+        up = now;
+      });
+      then(6100, [] { shared->number = raised; });
+      run(6200);
+    });
+    return (int)shared->number;
+  };
+  int spin = steps("spin"), turns = steps("turns");
+  trialName = "turning on the spot";
+  check(spin >= 4 && turns <= 3, "in 1.5 s it makes " + std::to_string(spin) + " steps, for the compass " + std::to_string(turns));
+  trial("the spin ends where it began", [] {
+    bodyOnFloor(30000);
+    say(2000, "p up");
+    say(4000, "p spin");
+    then(25000, [] { check(currentCommand == "" && standing() && fabsf(body.a - 360) < 20, "it has turned by " + std::to_string(body.a)); });
+    run(25100);
+  });
+}
+
+void thighs() {
+  static float road[2];
+  for (int legs : {0, 1}) {
+    trial("thighs " + std::to_string(legs), [=] {
+      say(1500, "L " + std::to_string(legs));
+      say(2000, "p up");
+      hold(4000, 8000, "0 1 0");
+      then(9000, [] { shared->number = placeY * 100; });
+      run(9100);
+    });
+    road[legs] = shared->number / 100.0f;
+  }
+  trialName = "longer thighs";
+  check(road[0] > 50 && fabsf(road[1] / road[0] - ROAD_LONG_LEGS) < 0.02f, "road " + std::to_string(road[0]) + " and " + std::to_string(road[1]));
+}
+
+int main(int n, char **v) {
   shared = (Shared *)mmap(nullptr, sizeof(Shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 
   struct {
@@ -1849,11 +2980,26 @@ int main() {
                {"program stuck", stuck},
                {"motors that come on", comingOn},
                {"walk", walkSmoothly},
+               {"the original moves glide", originalMoves},
+               {"sideways", sideways},
+               {"faster turns", fasterTurns},
+               {"longer thighs", thighs},
                {"map and way back", home},
                {"keeping level", keepLevel},
-               {"sliders, cable, power", smallThings}};
+               {"the tail gets it up", tailGetsItUp},
+               {"sliders, cable, power", smallThings},
+               {"a life of its own", ownLife},
+               {"the router restarts", routerRestarts},
+               {"new program on trial", onTrial},
+               {"choices kept", remembers},
+               {"a wall ahead, L0X", [] { wallAhead(false); }},
+               {"a wall ahead, L1X", [] { wallAhead(true); }},
+               {"no distance sensor", noSensorAhead},
+               {"the gripper", gripper},
+               {"the camera turns", cameraTurns}};
 
   for (auto &p : parts) {
+    if (n > 1 && !strstr(p.name, v[1])) continue;  // one part alone
     int bad = shared->bad, trials = shared->trials;
     p.f();
     printf("%-28s %4d trials, %s\n", p.name, shared->trials - trials,

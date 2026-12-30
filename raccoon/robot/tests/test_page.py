@@ -7,6 +7,7 @@ Usage: test_page.py [main|advanced] [phone-page.h]      without main or advanced
 Needs playwright and Google Chrome.
 """
 
+import hashlib
 import os
 import re
 import sys
@@ -27,6 +28,8 @@ ADVANCED_HTML = re.search(r"rawliteral\((.*)\)rawliteral", Path(ADVANCED).read_t
     1
 )
 MAIN_PASSWORD = "main password, " + "x" * 48 + " "  # 64 characters, the longest the robot stores
+NUMBER = "0123456789abcdef"  # the one that the robot sends with its question
+PROOF = "=" + hashlib.sha256(f"{NUMBER}:{MAIN_PASSWORD}".encode()).hexdigest()
 
 # Same rules as onDriveMessage() in drive.h. LOG = messages received by the robot.
 FAKE_ROBOT = """<script>
@@ -36,6 +39,7 @@ const robot = {
   blocked: false,  // somebody else pressed STOP while this phone was driving
   stops: 0,
   place: [0, 0, 0, 1, 1, 1],  // x, y, direction, sure, number of the start, number of the map
+  tail: 0, life: 0, pan: 0, roof: 0, front: -1, grip: 0, legs: 0,
   pin: localStorage.pin || '', away: localStorage.away == '1', errors: 0, canSave: true, every: +localStorage.every || 1000,
 };
 window.WebSocket = class {
@@ -47,15 +51,15 @@ window.WebSocket = class {
     setTimeout(() => {
       this.readyState = 1;
       this.onopen();
-      if (this.locked()) this.answer('#1');
+      if (this.locked()) this.answer('#1 %s');
       this.status();
     }, 20);
   }
   locked() { return robot.pin.length == 4 && robot.away && !this.verified }
   answer(data) { if (this.readyState == 1) this.onmessage({ data }) }
   news() {
-    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place } = robot;
-    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place]
+    const { command, dbm, gait, light, percent, volts, lowPower, theme, language, pin, stops, place, tail, life, pan, roof, front, grip, legs } = robot;
+    this.answer([command, dbm, gait, light, percent, volts, lowPower, theme, language, pin ? 1 : 0, stops, ...place, tail, life, pan, 0, roof, front, grip, legs]
       .join('|'));
   }
   status() {
@@ -69,9 +73,10 @@ window.WebSocket = class {
       const key = message.slice(2), right = key == robot.pin || key == '%s';
       this.verified = robot.errors < 5 && right;
       if (!right) robot.errors++;
-      return this.answer(!this.locked() ? '#0' : robot.errors >= 5 ? '#3' : '#2');
+      return this.answer(!this.locked() ? '#0' : (robot.errors >= 5 ? '#3 ' : '#2 ') + '%s');
     }
-    if (this.locked() && message[0] != 's') return this.answer('#1');
+    if (this.locked() && message[0] != 's') return this.answer('#1 %s');
+    if (message[0] == 'N') return this.answer(robot.canSave ? '#6' : '#7');
     if ('rs'.includes(message[0])) robot.command = '', robot.blocked = false;
     if (message[0] == 's') robot.stops++, this.news();
     const [, x, y, stops] = message.split(' ');
@@ -86,6 +91,13 @@ window.WebSocket = class {
     if (message[0] == 't') robot.theme = +message[2];
     if (message[0] == 'l') robot.light = +message[2];
     if (message[0] == 'm') robot.gait = +message[2];
+    if (message[0] == 'u') robot.tail = +message[2];
+    if (message[0] == 'j') robot.life = +message[2];
+    if (message[0] == 'o') robot.roof = +message[2];
+    if (message[0] == 'D') robot.front = +message[2];
+    if (message[0] == 'G') robot.grip = +message[2];
+    if (message[0] == 'L') robot.legs = +message[2];
+    if (/^v -?\\d/.test(message)) robot.pan = +message.slice(2);
   }
   close() {
     this.readyState = 3;
@@ -124,7 +136,9 @@ class Phone:
         self.map_js = MAP_JS  # None: the script does not arrive
         self.body = {"sensor": True, "tilt": 0}  # the answer of /body
         self.html = HTML.replace(
-            "<script>", FAKE_ROBOT % (0 if italian else 1, MAIN_PASSWORD) + "<script>", 1
+            "<script>",
+            FAKE_ROBOT % (0 if italian else 1, NUMBER, PROOF, NUMBER, NUMBER) + "<script>",
+            1,
         )
         self.page.route("**/*", self.serve)
         self.open()
@@ -315,6 +329,53 @@ def test_stick(browser):
         check(f"{button} mouse button on the stick", bool(log) == moves, log)
         phone.page.mouse.up(button=button)
     phone.close("stick")
+
+
+def test_sideways(browser):
+    """The button in the corner: left and right walk sideways instead of turning."""
+    phone = Phone(browser)
+    page = phone.page
+    phone.finger("touchStart", "joystick", 0.95, 0.5)
+    phone.wait(300)
+    check("stick to the right: turns", set(phone.log(True)) == {"g 1.00 0.00 0"})
+    phone.lift()
+    phone.log()
+    check("sideways: the stick says turn", page.inner_text("#joystick").split().count("gira") == 2)
+    check(
+        "sideways: the button is in view",
+        phone.run("""(() => {
+      const b = document.getElementById('across').getBoundingClientRect();
+      return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest('#across') !== null })()"""),
+    )
+    page.tap("#across")
+    check("sideways: it moves nothing", phone.log() == [])
+    check("sideways: the stick says so", page.inner_text("#joystick").split().count("lato") == 2)
+    phone.finger("touchStart", "joystick", 0.95, 0.5)
+    phone.wait(300)
+    check("sideways: to the right without turning", set(phone.log(True)) == {"g 0.00 0.00 0 1.00"})
+    phone.lift()
+    phone.log()
+    phone.hold_stick()
+    check("sideways: straight ahead as always", set(phone.log(True)) == {"g 0.00 1.00 0"})
+    phone.lift()
+    page.tap("#across")
+    phone.finger("touchStart", "joystick", 0.05, 0.5)
+    phone.wait(300)
+    check("sideways off: turns again", phone.log(True)[-1:] == ["g -1.00 0.00 0"])
+    phone.lift()
+    phone.close("sideways")
+
+
+def test_thighs(browser):
+    phone = Phone(browser)
+    page = phone.page
+    page.tap("nav button:text-is('Opzioni')")
+    phone.wait(600)
+    page.tap("[data-legs='1']")
+    check("thighs: the robot is told", phone.log() == ["L 1"])
+    phone.wait(1200)
+    check("thighs: marked", page.get_attribute("[data-legs='1']", "class") == "on")
+    phone.close("thighs")
 
 
 def test_stop_both_ways(browser):
@@ -529,7 +590,9 @@ def test_stop_in_view(browser):
 # What can be ordered with a button: nothing gets lost when the page changes.
 ORDERS = """p up|p down|p home|h|z|c|p turns|d|p level|p race|p box|p wag|p stretch|p spin|p square|p sleep|p wave|p dance
 |p bow|p point|p pushup|p shake|p cute|p shrug|p swim|p worm|p crab|f happy|f love|f surprised|f sad|f angry|f sleepy
-|f curious|f wink|f confused|f normal""".replace("\n", "").split("|")
+|f curious|f wink|f confused|f normal|p something|p demo|p getup|v s|v 0|p pick|p place|K o|K c|N|N -""".replace(
+    "\n", ""
+).split("|")
 
 
 def test_pages(browser):
@@ -629,6 +692,129 @@ def test_what_it_does(browser):
         not page.is_visible("#notice") and "Stopped" in phone.text("statusText"),
     )
     phone.close("says")
+
+
+def test_new_parts(browser):
+    """The camera that turns, the tail, what it does alone, the show."""
+    phone = Phone(browser, False)
+    page = phone.page
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    check("camera: hidden until there is one", not page.is_visible("#pan"))
+    page.tap("nav button:text-is('Settings')")
+    phone.wait(600)
+    page.tap("[data-camera='1']")
+    check("camera: the robot is told", phone.log() == ["o 1"])
+    phone.wait(1200)
+    page.tap("nav button:text-is('Moves')")
+    phone.wait(600)
+    check("camera: slider and STOP", page.is_visible("#pan") and on_screen(phone, "stop"))
+    box = page.locator("#pan").bounding_box()
+    middle = box["y"] + box["height"] / 2
+    page.touchscreen.tap(box["x"] + 12, middle)
+    phone.wait(250)
+    orders = [m for m in phone.log() if m[0] == "v"]
+    check(
+        "camera: on the left it looks left", len(orders) == 1 and int(orders[0][2:]) >= 70, orders
+    )
+    check(
+        "camera: the page has not moved",
+        phone.run("document.getElementById('pan').getBoundingClientRect().left") == box["x"],
+    )
+    phone.run("""for (let i = 0; i < 50; i++) setTimeout(() => {
+      document.getElementById('pan').value = i; document.getElementById('pan').oninput() }, i * 10)""")
+    phone.wait(900)
+    orders = [m for m in phone.log() if m[0] == "v"]
+    check(
+        "camera: not too many orders, and the last one",
+        3 <= len(orders) <= 8 and orders[-1] == "v -50",
+        orders,
+    )
+    phone.run("robot.pan = 40")
+    phone.wait(2800)
+    check("camera: follows the robot", phone.run("document.getElementById('pan').value") == "-40")
+    page.tap("[data-command='v s']")
+    page.tap("[data-command='v 0']")
+    check("camera: around and ahead", phone.log()[-2:] == ["v s", "v 0"])
+
+    page.tap("[data-command='p something']")
+    phone.run("robot.command = 'wag'; socketNow().news()")
+    phone.wait(2700)
+    check(
+        "something: it has started",
+        "did not" not in phone.text("statusText") and "wagging" in phone.text("statusText").lower(),
+        phone.text("statusText"),
+    )
+    phone.run("robot.command = 'demo'; socketNow().news()")
+    check(
+        "show: says so",
+        phone.text("statusText").lower() == "doing my show",
+        phone.text("statusText"),
+    )
+    phone.run("robot.command = ''; socketNow().news()")
+
+    phone.body = {"sensor": True, "tilt": 170}
+    phone.run("robot.stops++; socketNow().news()")
+    phone.wait(500)
+    check(
+        "tail: no button without a tail",
+        page.is_visible("#notice") and not page.is_visible("#getUp"),
+    )
+    page.tap("nav button:text-is('Settings')")
+    phone.wait(600)
+    page.tap("[data-tail='1']")
+    page.tap("[data-life='2']")
+    check("tail and alone: the robot is told", phone.log()[-2:] == ["u 1", "j 2"])
+    phone.wait(1300)
+    check("tail: the button after a fall", page.is_visible("#getUp") and on_screen(phone, "stop"))
+    page.tap("#getUp")
+    orders = phone.log()
+    check("tail: the order goes out", orders[-1:] == ["p getup"], orders)
+    phone.body = {"sensor": True, "tilt": 2}
+    phone.wait(2000)
+    check("tail: standing, the button goes away", not page.is_visible("#getUp"))
+    phone.open()
+    check(
+        "camera: the robot remembers it",
+        phone.run("robot.roof = 1; socketNow().news(); !document.getElementById('camera').hidden"),
+    )
+    check("camera: not the move that would tip it over", phone.run("buttonOf('worm').hidden"))
+    check(
+        "obstacles: no choice without the sensor",
+        phone.run("document.getElementById('frontSet').hidden"),
+    )
+    phone.run("robot.front = 2; robot.command = 'drive'; socketNow().news()")
+    check(
+        "obstacles: it says why it stands still",
+        "in front" in phone.text("statusText"),
+        phone.text("statusText"),
+    )
+    check(
+        "obstacles: the choice with the sensor",
+        phone.run("!document.getElementById('frontSet').hidden"),
+    )
+    phone.run("document.querySelector('[data-front=\"0\"]').click()")
+    check("obstacles: the robot is told", phone.log()[-1:] == ["D 0"])
+    check(
+        "gripper: not there from the factory",
+        phone.run("document.getElementById('gripper').hidden"),
+    )
+    phone.run("robot.command = ''; document.querySelector('[data-gripper=\"1\"]').click()")
+    check("gripper: the robot is told", phone.log()[-1:] == ["G 1"])
+    phone.run("socketNow().news()")
+    check("gripper: its buttons", phone.run("!document.getElementById('gripper').hidden"))
+    check(
+        "gripper: no move that pushes it into the floor",
+        phone.run(
+            "['bow', 'pushup', 'shake', 'worm'].every(m => buttonOf(m).hidden) && !buttonOf('race').hidden"
+        ),
+    )
+    for order in ("K o", "K c"):
+        phone.run(f"document.querySelector('[data-command=\"{order}\"]').click()")
+        check(f"gripper: {order}", phone.log()[-1:] == [order])
+    phone.run("document.querySelector('[data-command=\"p pick\"]').click()")
+    check("gripper: pick up", phone.log()[-1:][0].startswith("p pick"))
+    phone.close("new parts")
 
 
 def test_keys(browser):
@@ -909,8 +1095,34 @@ def test_pin(browser, italian):
     page.locator("#pinInput").press_sequentially(MAIN_PASSWORD)
     page.click("#pinEnter")
     phone.wait(50)
-    check(name + "a main password of 64 characters opens", not phone.locked(), phone.log())
+    log = phone.log()
+    check(name + "a main password of 64 characters opens", not phone.locked(), log)
+    check(
+        name + "only its proof travels",
+        f"n {PROOF}" in log and not any("main" in m for m in log),
+        log,
+    )
     check(name + "the main password is not kept", "main" not in phone.cookie())
+    for text in ("", "a", "è" * 40, "x" * 55, "x" * 56, "x" * 64, "x" * 200):
+        right = hashlib.sha256(text.encode()).hexdigest()
+        check(name + f"sha256 of {len(text)} letters", phone.run(f"sha256({text!r})") == right)
+
+    # The robot makes the password of its own Wi-Fi.
+    phone.away()
+    for stored, says in (
+        (True, "Fatto" if italian else "Done"),
+        (False, "Non" if italian else "Not"),
+    ):
+        phone.log()
+        phone.run(
+            f"robot.canSave = {str(stored).lower()}; document.querySelector('[data-command=\"N\"]').click()"
+        )
+        log = [m for m in phone.log() if m[0] == "N"]
+        check(
+            name + f"own Wi-Fi: {says}",
+            log == ["N"] and phone.text("ownWifiText").startswith(says),
+            log,
+        )
 
     phone.away("4826")
     phone.run("robot.away = false; socketNow().close()")
@@ -1375,6 +1587,8 @@ with sync_playwright() as p:
         run(test_pin, chrome, italian)
     for test in (
         test_stick,
+        test_sideways,
+        test_thighs,
         test_stop_both_ways,
         test_stop_always,
         test_stopped_elsewhere,
@@ -1382,7 +1596,9 @@ with sync_playwright() as p:
         test_stop_in_view,
         test_pages,
         test_what_it_does,
+        test_new_parts,
         test_keys,
+        test_tiles,
         test_map,
         test_robot_drawing,
         test_page_left,

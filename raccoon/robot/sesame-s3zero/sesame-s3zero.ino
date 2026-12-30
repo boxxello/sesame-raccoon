@@ -10,7 +10,11 @@
 #include <ESPmDNS.h>
 #include <Update.h>
 #include <Preferences.h>
+#include <SHA2Builder.h>
+#include <esp_ota_ops.h>
 #include <Wire.h>
+#include <VL53L0X.h>
+#include <VL53L1X.h>
 #include <ESP32Servo.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -80,6 +84,7 @@ uint8_t idleBlinkRepeatsLeft = 0;
 
 // WiFi Info Scrolling
 unsigned long lastInputTime = 0;
+unsigned long lastOrderMs = 0;  // only orders: lastInputTime is also moved to show the network on the screen
 bool firstInputReceived = false;
 bool showingWifiInfo = false;
 int wifiScrollPos = 0;
@@ -232,6 +237,9 @@ void setFaceMode(FaceAnimMode mode);
 void setFaceWithMode(const String& faceName, FaceAnimMode mode);
 void updateAnimatedFace();
 void delayWithFace(unsigned long ms);
+void glideTo(uint8_t ch, float angle);
+void forgetGlides();
+bool glide();
 void enterIdle();
 void exitIdle();
 void updateIdleBlink();
@@ -242,6 +250,7 @@ void handleSetSettings();
 void handleGetStatus();
 void handleApiCommand();
 void updateWifiInfoScroll();
+void hideWifiInfo();
 void recordInput();
 void writeAngle(uint8_t ch, float ang);
 float readAngle(uint8_t ch);
@@ -269,10 +278,12 @@ bool screenVisible();
 String activeMove = "";
 bool moveInterrupted = false;
 // STOP, falls and who is driving: the functions are in drive.h.
-extern bool fallLock;
+extern bool fallLock, gettingUp;
+extern const int TAIL_PIN, PAN_PIN, GRIP_PIN;
 bool isStanding(float margin = 50);
 bool stopping = false;         // STOP or a fall: no more writes to the motors until the running move is back in loop()
 bool moveRunning = false;      // loop() is inside a move
+bool fromCable = false;        // it is only trying all the motors: they go straight there, one after the other
 unsigned long lastPollMs = 0;  // last time the accepted move looked at the network, the cable and the sensor
 unsigned long motionMs = 0;    // last order that moves the legs; 0 = none since power-on
 void stopRobot();
@@ -316,6 +327,19 @@ void joinHomeWifi() {
 // Update without the cable: POST /update (one .bin file), user "sesame", digest authentication. Sent by
 // ../tools/update.py; the PC does not need to open any port.
 // The new program is chosen only when the whole request has arrived: any interruption leaves the old one.
+// A program that arrives without the cable is on trial: the board goes back to the one before if it restarts, or is
+// switched off, before keepProgram() has said that this one works.
+extern "C" bool verifyRollbackLater() { return true; }
+bool programKept = false;
+
+// It works = a minute without a restart, and somebody can reach it to send another one.
+void keepProgram() {
+  if (programKept || millis() < 60000 || moveRunning || currentCommand != "") return;
+  if (WiFi.status() != WL_CONNECTED && !WiFi.softAPgetStationNum()) return;
+  programKept = true;
+  esp_ota_mark_app_valid_cancel_rollback();
+}
+
 void startOta() {
   otaKey = prefs.getString("ota", "");
   if (otaKey.length() < 12) {
@@ -379,6 +403,20 @@ void startOta() {
 }
 
 // putString() answers 0 both for an error and for an empty text: reading it again is the only sure way.
+// The password of the robot's own network. The factory one is public: from the phone page the robot can be asked to make
+// one of its own. It never travels, the robot writes it on its screen: whoever has the robot in front of them can read it.
+String ownWifiPassword() {
+  String own = prefs.getString("ap", "");
+  return own.length() >= 8 ? own : String(AP_PASS);
+}
+
+String makePassword() {
+  static const char LETTERS[] = "abcdefghjkmnpqrstuvwxyz23456789";  // without those that look the same: i l o 0 1
+  String p;
+  for (int i = 0; i < 10; i++) p += LETTERS[esp_random() % (sizeof LETTERS - 1)];
+  return p;
+}
+
 bool saveText(const char *key, const String &text) {
   prefs.putString(key, text);
   return prefs.getString(key, "?") == text;
@@ -480,8 +518,18 @@ bool tooManyErrors() {
   return pinErrors >= 5;
 }
 
+// The main password never travels: the robot sends a number that it uses once, and the phone answers with the
+// SHA-256 of "number:password".
+bool provesMainPassword(const String &proof, const String &number) {
+  if (otaKey.length() < 12 || !number.length()) return false;
+  SHA256Builder sha;
+  sha.begin();
+  sha.add(number + ":" + otaKey);
+  sha.calculate();
+  return proof == sha.toString();
+}
+
 bool checkKey(const String &k) {
-  if (otaKey.length() >= 12 && k == otaKey) return true;
   if (tooManyErrors()) return false;
   if (k == pin) return true;
   // The same wrong key again is a phone that remembers an old PIN and sends it with every request: it is one error.
@@ -834,7 +882,7 @@ void announceNetwork(const String& ssid) {
 
 // OLED scroll text for AP-only operation (no station connection).
 void setApOnlyInfoText() {
-  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + String(AP_PASS) +
+  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + ownWifiPassword() +
                  "  |  IP: " + WiFi.softAPIP().toString() + "  |  Captive Portal will auto-open!  |  ";
 }
 
@@ -844,7 +892,15 @@ void setApOnlyInfoText() {
 void showWifiInfoNow() {
   firstInputReceived = false;
   lastInputTime = millis() - 30000;  // make the idle check pass immediately
-  showingWifiInfo = false;           // let updateWifiInfoScroll re-init scroll state
+  hideWifiInfo();           // let updateWifiInfoScroll re-init scroll state
+}
+
+// true = a password of its own, false = back to the factory one. It counts from the next power-on.
+bool changeOwnPassword(bool own) {
+  if (!saveText("ap", own ? makePassword() : String())) return false;
+  wifiInfoText = String(tr("Dalla prossima accensione  ", "From the next power-on  ")) + AP_SSID + "  |  Pass: " + ownWifiPassword() + "   ";
+  showWifiInfoNow();
+  return true;
 }
 
 // Blocking connect for the BOOT path only (the web server isn't running yet,
@@ -917,7 +973,7 @@ void updateWifiSetup() {
       // Home network lost: turns its own back on.
       if (!live && !apOn) {
         WiFi.mode(WIFI_AP_STA);
-        WiFi.softAP(AP_SSID, AP_PASS);
+        WiFi.softAP(AP_SSID, ownWifiPassword().c_str());
         dnsServer.start(DNS_PORT, "*", WiFi.softAPIP());
         apOn = true;
         setApOnlyInfoText();
@@ -1082,6 +1138,11 @@ void setup() {
   // A restart of the program (home Wi-Fi saved, update, crash) does not stop the PWM: the legs would stay powered while
   // this program believes that they are off, and STOP would do nothing.
   for (int p : servoPins) pinMatrixOutDetach(p, false, false);
+  for (int p : {TAIL_PIN, PAN_PIN, GRIP_PIN}) {  // low at once: PAN_PIN on 43 would go on with what the UART writes
+    pinMatrixOutDetach(p, false, false);
+    pinMode(p, OUTPUT);
+    digitalWrite(p, LOW);
+  }
   Serial.begin(115200);
   randomSeed(micros());
   
@@ -1119,7 +1180,8 @@ void setup() {
   }
   
   // --- ACCESS POINT CONFIGURATION ---
-  WiFi.softAP(AP_SSID, AP_PASS);
+  prefs.begin("sesame", false);
+  WiFi.softAP(AP_SSID, ownWifiPassword().c_str());
   IPAddress myIP = WiFi.softAPIP();
   
   Serial.print("AP Created. IP: ");
@@ -1136,13 +1198,12 @@ void setup() {
   // Initialize input tracking
   lastInputTime = millis();
   firstInputReceived = false;
-  showingWifiInfo = false;
+  hideWifiInfo();
 
   // Start DNS Server for Captive Portal
   // This redirects ALL domain requests to the ESP32's IP
   dnsServer.start(DNS_PORT, "*", myIP);
 
-  prefs.begin("sesame", false);
   homeSsid = prefs.getString("ssid", "");
   homePass = prefs.getString("pass", "");
   if (homeSsid.length() > 0) joinHomeWifi();
@@ -1219,6 +1280,7 @@ void loop() {
     String cmd = currentCommand;
     moveRunning = true;
     moveInterrupted = false;  // a STOP during a motor moved from the cable sets it too
+    forgetGlides();
     lastPollMs = millis();
     if (cmd != "dance" && cmd != "rest" && cmd != "stand") activeMove = cmd;
     if (runDriveCommand(cmd)) moveInterrupted = false;
@@ -1243,6 +1305,7 @@ void loop() {
     else if (cmd == "crab") runCrabPose();
     else currentCommand = "";
     activeMove = "";
+    forgetGlides();
     if (moveInterrupted) {
       moveInterrupted = false;
       endMove();
@@ -1341,9 +1404,9 @@ void readSerial() {
              if (sscanf(command_buffer + 4, "%d", &angle) == 1) {
                  if (startMotion(-1)) {
                      buffer_pos = 0;  // the cable is read during the waits too: there only "stop" counts
-                     moveRunning = true;
+                     moveRunning = fromCable = true;
                      for (int i = 0; i < 8; i++) setServoAngle(i, angle);
-                     moveRunning = false;
+                     moveRunning = fromCable = false;
                      if (!stopping) { Serial.print("All servos set to "); Serial.println(angle); }
                      return;  // buffer_pos stays: half a "stop" can already be there
                  } else Serial.println(NOT_NOW);
@@ -1504,8 +1567,10 @@ void delayWithFace(unsigned long ms) {
   while (millis() - start < ms) {
     if (stopping || (activeMove.length() && currentCommand != activeMove)) {
       moveInterrupted = true;
+      forgetGlides();
       return;
     }
+    glide();
     updateAnimatedFace();
     server.handleClient();
     updateDrive();
@@ -1567,9 +1632,58 @@ void setServoAngle(uint8_t channel, int angle) {
   }
   if (channel < 8) {
     bool wasOff = !servos[channel].attached();
-    writeAngle(channel, angle);
+    if (moveRunning && !fromCable) {
+      if (wasOff) writeAngle(channel, readAngle(channel));  // it comes on where it should already be
+      glideTo(channel, angle);
+    } else
+      writeAngle(channel, angle);
     delayWithFace(wasOff ? max(20, motorCurrentDelay) : motorCurrentDelay);
   }
+}
+
+// The moves of the original project only say where a motor must arrive. Sent as it is, the leg snaps there with all the
+// force of the motor. Here it glides: it starts and ends gently, and at full speed goes as fast as the motor can
+// follow. The angles are written while delayWithFace() waits.
+const float GLIDE_SPEED = 360;  // degrees per second at most
+struct Glide {
+  float from, to, ms = 0;  // ms = how long it takes, 0 = there is none
+  unsigned long since;
+} glides[8];
+
+void glideTo(uint8_t ch, float angle) {
+  Glide &g = glides[ch];
+  g.from = readAngle(ch);
+  g.to = constrain(angle, 0.0f, 180.0f);
+  g.since = millis();
+  g.ms = fabsf(g.to - g.from) / GLIDE_SPEED * 4000 / 3;
+  if (!g.ms) writeAngle(ch, g.to);  // already there, but its zero can have been corrected
+}
+
+void forgetGlides() {
+  for (Glide &g : glides) g.ms = 0;
+}
+
+// False when all of them have arrived.
+bool glide() {
+  bool going = false;
+  for (int i = 0; i < 8; i++) {
+    Glide &g = glides[i];
+    if (!g.ms) continue;
+    float t = min(1.0f, (millis() - g.since) / g.ms);
+    // A quarter of the time to get to full speed and a quarter to slow down.
+    float way = t < 0.25f ? t * t * 8 / 3 : t > 0.75f ? 1 - (1 - t) * (1 - t) * 8 / 3 : (t - 0.125f) * 4 / 3;
+    writeAngle(i, g.from + (g.to - g.from) * way);
+    if (t >= 1)
+      g.ms = 0;
+    else
+      going = true;
+  }
+  return going;
+}
+
+// Waits until every motor is where the move wants it.
+void settle() {
+  while (!stopping && !moveInterrupted && glide()) delayWithFace(5);
 }
 
 // Also after detachMotors().
@@ -1579,7 +1693,7 @@ void attachServo(uint8_t ch) {
 
 // The only function that writes to the motors: nothing passes after STOP or a fall.
 void writeAngle(uint8_t ch, float ang) {
-  if (stopping || fallLock || !isfinite(ang)) return;
+  if (stopping || (fallLock && !gettingUp) || !isfinite(ang)) return;
   ang = constrain(ang, 0.0f, 180.0f);
   attachServo(ch);
   lastAngle[ch] = ang;
@@ -1594,7 +1708,7 @@ float readAngle(uint8_t ch) {
 bool dancePause(int seconds) {
   unsigned long t0 = millis();
   int last = -1;
-  showingWifiInfo = false;
+  hideWifiInfo();
   setFaceWithMode("idle", FACE_ANIM_BOOMERANG);
   while (currentCommand == "dance") {
     int r = seconds - (int)((millis() - t0) / 1000);
@@ -1641,11 +1755,18 @@ bool pressingCheck(String cmd, int ms) {
   return true;
 }
 
+// The line can hold the password of the robot's own Wi-Fi, and /screen gives the picture to whoever asks: it goes away
+// from the memory of the screen together with the flag.
+void hideWifiInfo() {
+  if (showingWifiInfo) display.fillRect(0, 0, 128, 10, SSD1306_BLACK);
+  showingWifiInfo = false;
+}
+
 void recordInput() {
-  lastInputTime = millis();
+  lastInputTime = lastOrderMs = millis();
   if (!firstInputReceived) {
     firstInputReceived = true;
-    showingWifiInfo = false;
+    hideWifiInfo();
   }
 }
 
@@ -1653,7 +1774,7 @@ void updateWifiInfoScroll() {
   // Don't show WiFi info if first input has been received
   if (firstInputReceived) {
     if (showingWifiInfo) {
-      showingWifiInfo = false;
+      hideWifiInfo();
       // Restore the current face
       if (raccoonOn) drawRaccoon();
       else if (eyeMode) updateEyes();

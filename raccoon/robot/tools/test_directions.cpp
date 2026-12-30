@@ -25,7 +25,7 @@ void findPaws(Point *paws, double *raised) {
 int main() {
   struct {
     const char *name;
-    float x, y;
+    float x, y, across = 0;
   } sticks[] = {
       {"forward", 0, 1},
       {"forward-right", .7, .7},
@@ -40,6 +40,9 @@ int main() {
       {"back, finger 10 degrees off", .17, -.98},
       {"forward, finger 10 degrees off", .17, .98},
       {"forward, finger 20 degrees off", .34, .94},
+      {"sideways to the right", 0, 0, 1},
+      {"sideways to the left", 0, 0, -1},
+      {"sideways and ahead", 0, .5, .5},
   };
 
   const int STEPS = 400, CYCLES = 3;         // points per walking cycle, cycles
@@ -53,11 +56,11 @@ int main() {
     Point before[4], now[4];
     double raised[4];
     float reverse = left + right < -0.05f ? 1 : 0;
-    walkStep(0, left, right, reverse, 1);
+    walkStep(0, left, right, reverse, 1, stick.across);
     findPaws(before, raised);
 
     for (int n = 1; n <= STEPS * CYCLES; n++) {
-      walkStep(fmod(2 * PI * n / STEPS, 2 * PI), left, right, reverse, 1);
+      walkStep(fmod(2 * PI * n / STEPS, 2 * PI), left, right, reverse, 1, stick.across);
       findPaws(now, raised);
       // the two least raised paws are on the ground
       int order[4] = {0, 1, 2, 3};

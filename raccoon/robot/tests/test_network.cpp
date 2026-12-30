@@ -39,10 +39,19 @@ int program(const std::string &url, IPAddress from = HOME) {
 }
 
 // ---- A phone on the WebSocket
+std::string lastNumber;  // that the robot has sent with #1, #2 or #3
+
+std::string answer() {
+  std::string r = ws.reply;
+  if (r[0] != '#' || r.size() < 4) return r;
+  lastNumber = r.substr(3);
+  return r.substr(0, 2);
+}
+
 std::string say(int phone, std::string message) {
   ws.reply = "";
   ws.handler(phone, WStype_TEXT, (uint8_t *)message.data(), message.size());
-  return ws.reply;
+  return answer();
 }
 
 std::string enter(int phone, IPAddress from, IPAddress remote) {
@@ -50,7 +59,15 @@ std::string enter(int phone, IPAddress from, IPAddress remote) {
   ws.connections[phone].remote = remote;
   ws.reply = "";
   ws.handler(phone, WStype_CONNECTED, nullptr, 0);
-  return ws.reply;
+  return answer();
+}
+
+// The answer to the last number of the robot, from who knows this password.
+std::string proof(const std::string &password) {
+  SHA256Builder sha;
+  sha.begin();
+  sha.add(lastNumber + ":" + password);
+  return "n =" + sha.toString();
 }
 
 std::string enter(int phone, IPAddress from) {
@@ -179,7 +196,7 @@ void testPin() {
   say(2, "h");
   say(2, "p home");
   check("without the PIN nobody touches the map", !placeX && !obstacles[0].radius && startNumber == 1 &&
-                                                       currentCommand == "" && ws.reply == "#1");
+                                                       currentCommand == "" && answer() == "#1");
   check("the way back on the web: PIN, and only from our pages",
         program("/cmd?pose=home", OWN) == 401 && ask("/cmd?pose=home", HOME, "http://evil.com") == 403);
   say(2, "n 4826");
@@ -202,10 +219,23 @@ void testPin() {
   atHome(false);
   forgetErrors();
   check("only the robot's network: PIN", enter(1, OWN) == "#1" && !obeys(1));
-  check("main password", say(1, std::string("n ") + PASSWORD) == "#0" && obeys(1));
+  check("main password in the clear: no", say(1, std::string("n ") + PASSWORD) == "#2" && !obeys(1));
+  std::string old = proof(PASSWORD);
+  world.dice++;
+  check("main password", say(1, old) == "#0" && obeys(1));
+  otaKey = "";
+  check("no main password stored: no proof opens", enter(1, OWN) == "#1" && say(1, proof("")) == "#2" && !obeys(1));
+  otaKey = "too short";
+  check("main password too short: no", say(1, proof("too short")) == "#2" && !obeys(1));
+  otaKey = PASSWORD;
+  forgetErrors();
+  check("the same proof again: no", enter(1, OWN) == "#1" && say(1, old) == "#2" && !obeys(1));
+  world.dice++;
+  check("a new number after every try", say(1, "n 1") == "#2" && proof(PASSWORD) != old && say(1, proof(PASSWORD)) == "#0");
+  forgetErrors();
   enter(1, OWN);
   std::string shorter(PASSWORD, strlen(PASSWORD) - 1);
-  check("main password, last letter missing", say(1, "n " + shorter) == "#2" && !obeys(1));
+  check("main password, last letter missing", say(1, proof(shorter)) == "#2" && !obeys(1));
   check("long messages are only for the password", say(1, std::string(41, 'm')) == "");
   forgetErrors();
 
@@ -223,7 +253,7 @@ void testPin() {
   // Five errors: one minute.
   for (int i = 0; i < 5; i++) say(1, "n 000" + std::to_string(i));
   check("too many errors", say(1, "n 4826") == "#3" && program("/cmd?pose=rest", OWN) == 401);
-  check("too many errors: the main password still opens", say(1, std::string("n ") + PASSWORD) == "#0" && obeys(1));
+  check("too many errors: the main password still opens", say(1, proof(PASSWORD)) == "#0" && obeys(1));
   enter(1, OWN);
 
   // STOP works anyway.
@@ -265,6 +295,56 @@ void testNewPin() {
   atHome(true, "cafe");
   check("set from home, then another Wi-Fi: it must be given", !obeys(2));
   pin = "";
+  atHome(true);
+}
+
+// The robot makes the password of its own Wi-Fi, and only its screen says it.
+void testOwnPassword() {
+  atHome(false);
+  pin = "4826";
+  enter(0, OWN);
+  check("own Wi-Fi: not without the PIN", say(0, "N") == "#1" && ownWifiPassword() == "12345678");
+  say(0, "n 4826");
+  for (std::string bad : {"N ", "N a password of mine", "Nx", "N --"})
+    check("own Wi-Fi: nobody chooses it, " + bad, say(0, bad) == "#7" && ownWifiPassword() == "12345678");
+  prefs.full = true;
+  check("own Wi-Fi: memory full", say(0, "N") == "#7" && ownWifiPassword() == "12345678");
+  prefs.full = false;
+  std::string before;
+  for (int i = 0; i < 40; i++) {
+    world.dice += 7919;
+    std::string answer = say(0, "N"), now = ownWifiPassword();
+    check("own Wi-Fi: made " + now, answer == "#6" && now.size() == 10 && now != before &&
+                                        now.find_first_not_of("abcdefghjkmnpqrstuvwxyz23456789") == std::string::npos);
+    check("own Wi-Fi: on the screen, not on the network",
+          wifiInfoText.find(now) != std::string::npos && ws.reply.find(now) == std::string::npos);
+    before = now;
+  }
+  screenOff = true;
+  check("own Wi-Fi: the screen was off", say(0, "N") == "#6" && !screenOff);
+  setScreenLight(0, false);
+  check("own Wi-Fi: the light was at zero", say(0, "N") == "#6" && light);
+  before = ownWifiPassword();
+  // /screen gives the picture of the screen to everybody on the network.
+  enter(0, OWN);
+  say(0, "n 4826");
+  wait(1000);
+  check("own Wi-Fi: it scrolls on the screen", display.topLine.find(before) != std::string::npos);
+  check("own Wi-Fi: no picture meanwhile", server.request("/screen") == 409);
+  for (int way = 0; way < 3; way++) {
+    showWifiInfoNow();
+    wait(1000);
+    bool was = display.topLine.find(before) != std::string::npos;
+    if (way == 0) recordInput();
+    if (way == 1) showText("HELLO", 2);
+    if (way == 2) setEyes(EYES_HAPPY);
+    check("own Wi-Fi: the picture comes back without it, " + std::to_string(way),
+          was && server.request("/screen") == 200 && display.topLine.find(before) == std::string::npos);
+  }
+  setup();
+  check("own Wi-Fi: after the power-on", WiFi.ownPassword == before && wifiInfoText.find(before) != std::string::npos);
+  check("own Wi-Fi: back to the factory one",
+        (pin = "", enter(0, OWN), say(0, "N -")) == "#6" && ownWifiPassword() == "12345678");
   atHome(true);
 }
 
@@ -488,6 +568,7 @@ int main() {
   testNames();
   testPin();
   testNewPin();
+  testOwnPassword();
   testUpdate();
   testCable();
   testOwnNetwork();

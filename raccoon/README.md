@@ -21,6 +21,36 @@ is the original project: if you like the robot, give them the star.
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
 | [`gripper/`](gripper/) | **Draft, never printed:** two fingers under the nose, moved by one MG90S |
 
+## New: sideways like a crab, a faster run, and parts that are still drafts
+
+**Tried on a real robot** on 30 December 2026, and measured with a webcam on a tiled floor:
+
+| | Before | Now |
+|---|---|---|
+| **Sideways**, always looking ahead | it could not | 10 cm a second walking, 14 to 19 running |
+| Run, ahead and back (four times each, in turn) | 19.9 and 17.8 cm a second | 21.6 and 19.7 |
+| **Spin** | 5.3 seconds | 3.3 |
+
+- **Sideways:** touch the button with two arrows next to the stick. Left and right on the stick now walk to the side instead of
+  turning; ahead and back stay the same. **Crab**, among the moves, runs to both sides by itself. The two diagonal pairs of
+  legs push opposite ways: what goes ahead and back cancels out. Our robot turned 22 to 33 degrees every time, because the
+  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns 7 at most, the first time after power-on, then less than 5.
+- **The moves of the original project glide** to their poses: before, the legs snapped there.
+- **Longer thighs:** if you mount thighs 15 mm longer, choose **Settings > Thighs > Long**. Never tried on a real robot.
+
+> **The parts below have never been on a real robot.** The program with them runs on ours, but the parts are not mounted.
+
+| New | Where it is connected | Without the part |
+|---|---|---|
+| **Stops in front of things**, 30 cm away. Turning and going back always work | VL53L0X or VL53L1X distance sensor, it finds out which one, on the wires of the display and of the balance sensor (I2C) | nothing changes |
+| **Tail** that helps it get up after a fall | servo, signal on pin 1 | leave it off, as it is at the start |
+| **Camera that turns**, from -80 to 80 degrees | servo, signal on pin 3 | leave it off |
+| **Gripper** that picks things up from the floor ([draft](gripper/)) | servo, signal on pin 44 | leave it off, as it is at the start |
+| **Life of its own:** small moves by itself, from the phone page | | |
+
+The first time, with the legs off the ground and the tail and the camera not mounted: check that the servos turn the right
+way. If not, change `TAIL_SIGN` in `tail.h`, `PAN_SIGN` in `pan.h` or `GRIP_SIGN` in `grip.h`. If the middle is askew, `TAIL_ZERO`, `PAN_ZERO` and `GRIP_ZERO`.
+
 ## Safety first
 
 - **Never connect the battery and the USB cable together.** The diode does not protect the computer. Before you plug in the
@@ -53,7 +83,7 @@ The first time you need the USB cable. **Battery unplugged.** With USB alone the
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`.
 2. In the Boards Manager install **esp32 by Espressif Systems**, version 4.0.0.
 3. In the Library Manager install: Adafruit GFX Library 2.0.1, Adafruit SSD1306 2.5.18, ESP32Servo 3.0.9, WebSockets 2.7.2
-   (by Markus Sattler), FluxGarage RoboEyes 1.1.1. Other versions may work: we did not try them.
+   (by Markus Sattler), FluxGarage RoboEyes 1.1.1, VL53L0X 1.3.1 and VL53L1X 1.3.1 (both by Pololu). Other versions may work: we did not try them.
 4. [Download this repository](https://github.com/boxxello/sesame-raccoon) (**Code > Download ZIP**), unpack it and open
    `raccoon/robot/sesame-s3zero/sesame-s3zero.ino`.
 5. In the **Tools** menu choose:
@@ -104,7 +134,8 @@ The pins are already the ones of our pictures: servos 4, 5, 6, 7, 10, 11, 12, 13
 
 <img src="images/phone-page.png" width="300" alt="The phone page: map, four tabs, stick, three speeds and the red STOP button">
 
-Stick, speeds and **STOP** are always there, under your thumbs. Above them there are four pages: **Map**, **Moves**, **Faces**
+Stick, speeds and **STOP** are always there, under your thumbs. The small button with two arrows next to the stick makes left
+and right walk sideways instead of turning. Above them there are four pages: **Map**, **Moves**, **Faces**
 and **Settings**; swipe or touch their names. While you drive they make room for the floor. The first line says what the robot
 is doing and how long is left. Under **Settings** you can put the stick on the right.
 
@@ -159,12 +190,13 @@ bad Wi-Fi the move can start some seconds later.
 
 ### Who can drive it: PIN and main password
 
-- Anyone near the robot can join its own network, because the password `12345678` is public. You can change it: `AP_PASS` in
-  `sesame-s3zero.ino`, at least 8 characters, then upload again.
+- Anyone near the robot can join its own network, because the password `12345678` is public. **Change it on the phone page:
+  Settings > The robot's own Wi-Fi > New password.** The robot makes one and writes it on its screen: it counts from the next
+  power-on, and the screen shows it again when the robot is not on your home Wi-Fi.
 - **PIN:** 4 digits, chosen on the phone page. Off until you set it. The robot then asks every phone, except those that come
   through your saved home Wi-Fi: use a home network you trust.
 - **Main password:** the update password that you save with the cable (next section). It always works in place of the PIN, for
-  example if you forget it.
+  example if you forget it. It does not travel: the phone sends only a proof that it knows it, good for one time.
 - After 5 wrong tries the robot refuses every PIN for one minute. The main password still opens.
 - Forgot the PIN and never saved a main password? Load the program again by USB, with **Tools > Erase All Flash Before Sketch
   Upload > Enabled**. This erases all the settings of the robot.
@@ -203,6 +235,9 @@ python3 tools/update.py
 **The robot sits down first**, because it refuses an update while the motors are on. `python3 tools/update.py now` does not
 move it: use it when the robot is already sitting. If the update breaks off halfway, the old program stays.
 
+**Leave it on for a minute after the update.** The new program is on trial: the robot keeps it after a minute without a restart
+and with somebody able to reach it. If it breaks down before, or you switch the robot off, the old one comes back by itself.
+
 After an update **close the robot's pages on every phone and open them again**: a page left open is still the old one. If you use
 the webcam guide, start it again too: the program and the PC programs must be of the same version.
 
@@ -215,7 +250,8 @@ not in this repository: if you would like them, open an issue and ask. The progr
 
 **On one real robot**, with earlier versions of this program: the 8 motors, joystick, walking and turning, most moves, faces
 and both themes, straight walking with the balance sensor, low power, home Wi-Fi, update without a cable. It stopped with
-STOP, when the phone went silent and when the phone disconnected. With all motors switched off while standing, it stayed up.
+STOP, when the phone went silent and when the phone disconnected; with this version, also while it walks sideways: motors off
+within a tenth of a second after STOP, still within 0.7 seconds when the phone goes silent. With all motors switched off while standing, it stayed up.
 
 **Only on a PC**, with this same program running on simulated parts: the newest safety changes (STOP that switches the motors
 off, also against another phone that keeps driving, the fall check during every move and at the first command, the motors that
@@ -262,6 +298,6 @@ you must also give them its source code under the GPL. Sharing the source files,
   from. Version used: `fe4a1aa`.
 - [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) by Dennis Hoelscher, GPL-3.0-or-later, draws the eye moods.
 - Other libraries in the compiled program: ESP32Servo and WebSockets (LGPL-2.1), Adafruit GFX and SSD1306 (BSD), Adafruit
-  BusIO (MIT).
+  BusIO (MIT), Pololu VL53L0X and VL53L1X (MIT, with parts by STMicroelectronics under BSD).
 - The webcam guide can use the [YOLOv10n model](https://huggingface.co/onnx-community/yolov10n) to find people. It is not
   included here and is under AGPL-3.0.

@@ -79,6 +79,7 @@ for _ in range(20):
         # the time since it was turned on tells the new program from the old one still running
         if status["uptime_s"] <= time.monotonic() - sent + 2 and status.get("networkIP"):
             print("back:", status["networkIP"])
+            print("leave it on for a minute: only then it keeps the new program, see README.md")
             break
     except Exception:
         pass

@@ -126,6 +126,11 @@ nav .on { color: var(--onText); background: var(--on) }
 @keyframes sent { to { opacity: .35 } }
 @keyframes now { from { transform: rotate(-7deg) } to { transform: rotate(7deg) translateY(-2px) } }
 
+/* The camera on the roof: the slider is what the camera sees, left is left */
+#camera, #gripper { display: grid; gap: 6px; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card) }
+#pan { width: 100%; min-height: 44px; padding: 0; background: none; accent-color: var(--on); touch-action: none }
+#notice button { width: 100%; margin-top: 10px }
+
 /* Settings: name on the left, choice on the right */
 #settings { display: grid; gap: 12px; align-content: start }
 .set { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 4px 10px; align-items: center }
@@ -169,6 +174,14 @@ nav .on { color: var(--onText); background: var(--on) }
   box-shadow: inset 0 0 0 5px var(--cap), inset 0 0 0 7px #0000001c, 0 6px 0 #00000059;
 }
 .off #knob { background: var(--past); box-shadow: none }
+/* In the corner that the round stick leaves free: with it on, left and right walk sideways instead of turning. */
+#across {
+  position: absolute; right: 5px; bottom: 5px; width: calc(var(--stick) * .21); height: calc(var(--stick) * .21); min-height: 0; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--well); touch-action: none;
+}
+#across svg { width: 58%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round }
+.across #across { color: var(--text); background: var(--cap) }
+.across .turning, body:not(.across) .sideways { display: none }
 #posture { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; transition: opacity .15s }
 #posture button { border-radius: 26px 6px 6px 6px }
 #posture button + button { border-radius: 6px 26px 6px 6px }
@@ -314,7 +327,19 @@ nav .on { color: var(--onText); background: var(--on) }
     </div>
   </section>
   <section>
+    <div id="camera" hidden>
+      <h2>Camera</h2>
+      <input type="range" id="pan" min="-80" max="80" step="5" value="0" aria-label="Camera">
+      <div class="row"><button data-command="v s">Look around</button><button id="ahead" data-command="v 0">Look ahead</button></div>
+    </div>
+    <div id="gripper" hidden>
+      <h2>Gripper</h2>
+      <div class="row"><button data-command="p pick">Pick up</button><button data-command="p place">Put down</button></div>
+      <div class="row"><button data-command="K o">Open</button><button data-command="K c">Close</button></div>
+    </div>
     <div class="grid" id="moves">
+      <button data-command="p something">Do something</button>
+      <button data-command="p demo">Show</button>
       <button data-command="p dance">Dance</button>
       <button data-command="p wave">Wave</button>
       <button data-command="p box">Boxing</button>
@@ -369,13 +394,33 @@ nav .on { color: var(--onText); background: var(--on) }
       <p>To do once, it finds the way back better. First put the robot along a straight line, such as the one between two tiles.</p>
       <p>If it ends askew, straighten it with the stick. Then:</p>
       <button data-command="d" class="second">It is straight</button></div>
+    <div class="set"><h2>Thighs</h2><div class="choice">
+      <button data-legs="0">Short</button><button data-legs="1">Long, +15 mm</button></div>
+      <p>The ones mounted on the robot. With the wrong choice the map counts one road for another.</p></div>
+    <div class="set"><h2>Camera</h2><div class="choice">
+      <button data-camera="0">No</button><button data-camera="1">On the roof</button></div></div>
+    <div class="set"><h2>Gripper</h2><div class="choice">
+      <button data-gripper="0">No</button><button data-gripper="1">Under the nose</button></div>
+      <p>Keep your fingers away from it. STOP lets go of what it holds.</p></div>
+    <div class="set" id="frontSet" hidden><h2>Obstacles</h2><div class="choice">
+      <button data-front="1">It stops</button><button data-front="0">It goes on</button></div>
+      <p>It sees walls and what is right in front. Not stairs: keep it away from them.</p></div>
+    <div class="set"><h2>Tail</h2><div class="choice">
+      <button data-tail="0">No</button><button data-tail="1">If I ask</button><button data-tail="2">By itself</button></div>
+      <p>After a fall it puts the robot back on its feet. Hands away when the screen says so.</p></div>
+    <div class="set"><h2>Alone</h2><div class="choice">
+      <button data-life="0">Still</button><button data-life="1">Eyes</button><button data-life="2">Legs too</button></div>
+      <p>What it does when nobody gives it orders. It never walks by itself.</p></div>
     <div class="set"><h2>PIN</h2><div class="row">
       <input id="newPin" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN"><button id="savePin"></button></div>
       <p>Phones on your saved home Wi-Fi are not asked for it.</p></div>
+    <div class="set"><h2>The robot's own Wi-Fi</h2><div class="row">
+      <button data-command="N">New password</button><button data-command="N -">Back to 12345678</button></div>
+      <p id="ownWifiText">From the factory the password is 12345678, and everybody nearby can get in. The robot makes a new one and writes it on its screen.</p></div>
     <a href="/advanced">Advanced settings and Wi-Fi</a>
   </section>
 </main>
-<div id="notice" role="alert" hidden><b></b><p></p></div>
+<div id="notice" role="alert" hidden><b></b><p></p><button id="getUp" class="on" data-command="p getup" hidden>Get up by yourself</button></div>
 <nav>
   <button>Map</button><button>Moves</button><button>Faces</button><button>Settings</button>
 </nav>
@@ -384,11 +429,14 @@ nav .on { color: var(--onText); background: var(--on) }
     <div id="joystick">
       <b style="left:50%;top:11%">forward</b>
       <b style="left:50%;top:89%">back</b>
-      <b style="left:15%;top:50%">turn</b>
-      <b style="left:85%;top:50%">turn</b>
+      <b class="turning" style="left:15%;top:50%">turn</b>
+      <b class="turning" style="left:85%;top:50%">turn</b>
+      <b class="sideways" style="left:15%;top:50%">aside</b>
+      <b class="sideways" style="left:85%;top:50%">aside</b>
       <div id="way"></div>
       <div id="knob"></div>
     </div>
+    <button id="across" aria-label="aside" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 7L3 12l5 5M16 7l5 5-5 5M3 12h18"/></svg></button>
   </div>
   <div id="side">
     <div id="posture">
@@ -412,6 +460,11 @@ const ITALIAN = {
   'Enter': 'Entra',
   'Clear': 'Cancella',
   'I forgot the PIN: use the main password': 'Ho dimenticato il PIN: uso la password principale',
+  'The robot\'s own Wi-Fi': 'Rete Wi-Fi del robot',
+  'New password': 'Password nuova',
+  'Back to 12345678': 'Torna a 12345678',
+  'From the factory the password is 12345678, and everybody nearby can get in. The robot makes a new one and writes it on its screen.':
+    'Di fabbrica la password è 12345678, e chiunque sia vicino può entrare. Il robot ne inventa una nuova e la scrive sul suo schermo.',
   'Stand up': 'Alzati',
   'Sit down': 'Siediti',
   'forward': 'avanti',
@@ -485,6 +538,44 @@ const ITALIAN = {
   'Confused': 'Confuso',
   'Normal': 'Normale',
   'Advanced settings and Wi-Fi': 'Impostazioni avanzate e Wi-Fi',
+  'Camera': 'Camera',
+  'Look around': 'Guarda intorno',
+  'Look ahead': 'Guarda avanti',
+  'Do something': 'Fai tu',
+  'Show': 'Spettacolo',
+  'Get up by yourself': 'Rialzati da solo',
+  'No': 'No',
+  'On the roof': 'Sul tetto',
+  'Gripper': 'Pinza',
+  'Pick up': 'Raccogli',
+  'Put down': 'Posa',
+  'Open': 'Apri',
+  'Close': 'Chiudi',
+  'Under the nose': 'Sotto il muso',
+  'Keep your fingers away from it. STOP lets go of what it holds.':
+    'Tieni lontane le dita. STOP lascia andare quello che stringe.',
+  'Obstacles': 'Ostacoli',
+  'It stops': 'Si ferma',
+  'It goes on': 'Va avanti',
+  'It sees walls and what is right in front. Not stairs: keep it away from them.':
+    'Vede i muri e quello che ha proprio davanti. Le scale no: tienilo lontano.',
+  'Tail': 'Coda',
+  'aside': 'di lato',
+  'Thighs': 'Cosce',
+  'Short': 'Corte',
+  'Long, +15 mm': 'Lunghe, +15 mm',
+  'The ones mounted on the robot. With the wrong choice the map counts one road for another.':
+    'Quelle montate sul robot. Con la scelta sbagliata la mappa conta una strada per un\'altra.',
+  'If I ask': 'Se chiedo',
+  'By itself': 'Da sola',
+  'After a fall it puts the robot back on its feet. Hands away when the screen says so.':
+    'Dopo una caduta rimette in piedi il robot. Togli le mani quando lo dice lo schermo.',
+  'Alone': 'Da solo',
+  'Still': 'Fermo',
+  'Eyes': 'Occhi',
+  'Legs too': 'Anche zampe',
+  'What it does when nobody gives it orders. It never walks by itself.':
+    'Che cosa fa quando nessuno gli d\u00e0 ordini. Da solo non cammina mai.',
 };
 // What the robot is doing, by command name: [Italian, English]. The others: the name of their button.
 const DOING = {
@@ -502,11 +593,16 @@ const DOING = {
   home: ['torno indietro', 'going back'],
   turns: ['faccio cinque giri', 'turning five times'],
   level: ['resto piatto', 'keeping level'],
+  getup: ['mi rialzo, via le mani', 'getting up, hands away'],
+  demo: ['faccio lo spettacolo', 'doing my show'],
+  pick: ['raccolgo, via le mani', 'picking up, hands away'],
+  place: ['lo poso', 'putting it down'],
+  alone: ['mi stiro da solo', 'stretching by myself'],
 };
 // Seconds from standing, measured by running the robot program on a PC. 0: it goes on until STOP.
 const SECONDS = {
-  up: 1.7, down: 1.7, sleep: 1.7, stretch: 6.2, wag: 4.4, spin: 9.2, race: 5.2, square: 11.2, box: 10.9, wave: 6.2,
-  swim: 4.2, point: 2.4, pushup: 5.9, bow: 4.4, cute: 4.3, worm: 4.7, shake: 4.3, shrug: 3.2, crab: 4.5, turns: 45,
+  up: 1.7, down: 1.7, sleep: 1.7, pick: 4.2, place: 3.1, stretch: 6.2, wag: 4.4, spin: 9.2, race: 5.2, square: 11.2, box: 10.9, wave: 6.2,
+  swim: 4.2, point: 2.4, pushup: 5.9, bow: 4.4, cute: 4.3, worm: 4.7, shake: 4.3, shrug: 3.2, crab: 5.4, turns: 45,
   level: 300, dance: 0,
 };
 
@@ -615,6 +711,8 @@ const POSES = {
   square: [0, 0, LEG, LEG, 0, 'M50 3h11v11H50zM50 3l-3 3M50 3l3 3'],
   sleep: [0, 7, [19, 0, 27, 0], [19, 0, 27, 0], 1, 'M48 12h7l-7 8h7M57 2h5l-5 6h5'],
   level: [0, -2, [17, -6, 20, 3], [17, -6, 20, 10], 0, 'M4 47L60 35'],
+  something: [5, 0, [19, -12, 23, -24], LEG, 2, 'M5 9a4 4 0 1 1 5 4q-2 1-2 3M8 20h.1'],
+  demo: [-6, -1, [19, -15, 23, -23], [19, -15, 23, -23], 2, 'M4 34h6M7 31v6M56 32h6M59 29v6'],
 };
 function drawPose([lean, low, right, left, look, signs, dots]) {
   const leg = ([a, b, c, d], s) => `M${s * 9} -3L${s * a} ${b}L${s * c} ${d}`;
@@ -652,12 +750,13 @@ function setLanguage(value) {
   language = value == '1' ? 1 : 0;
   texts.forEach(([element, english]) => element.textContent = tr(ITALIAN[english], english));
   root.lang = tr('it', 'en');
+  $('across').setAttribute('aria-label', tr('di lato', 'aside'));
   markChoice('language', language);
   showPinState();
 }
 
 // ---- PIN ----
-let hasPin = 0, sentKey = '', triedSavedPin = 0, pinAsked = 0;
+let hasPin = 0, sentKey = '', triedSavedPin = 0, pinAsked = 0, robotNumber = '';
 let newPin = null, notSaved = 0;  // PIN sent to the robot ('' = none), waiting for its answer
 const savedPin = () => (document.cookie.match(/(?:^|; )pin=(\d{4})(?:;|$)/) || [])[1] || '';
 const keepPin = pin => document.cookie = `pin=${pin};path=/;max-age=${pin ? 31536000 : 0};SameSite=Lax`;
@@ -684,8 +783,41 @@ function endSaving(stored) {
   showPinState();
 }
 
-// Answers of the robot: #0 open, #1 PIN needed, #2 wrong, #3 too many errors, #4 new PIN stored, #5 not stored.
-function onPinReply(code) {
+// SHA-256. The one of the browser does not work on pages without https, like this one.
+function sha256(text) {
+  const bytes = [...new TextEncoder().encode(text)], bits = bytes.length * 8, K = [], H = [];
+  const turn = (x, n) => x >>> n | x << 32 - n, decimals = x => (x - Math.floor(x)) * 2 ** 32 | 0;
+  for (let n = 2; K.length < 64; n++) {
+    let prime = true;
+    for (let d = 2; d * d <= n; d++) prime = prime && n % d > 0;
+    if (!prime) continue;
+    if (H.length < 8) H.push(decimals(Math.sqrt(n)));
+    K.push(decimals(Math.cbrt(n)));
+  }
+  bytes.push(128);
+  while (bytes.length % 64 != 56) bytes.push(0);
+  for (let i = 7; i >= 0; i--) bytes.push(Math.floor(bits / 2 ** (8 * i)) & 255);
+  for (let at = 0; at < bytes.length; at += 64) {
+    const w = [];
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const j = at + 4 * i, x = w[i - 15], y = w[i - 2];
+      w[i] = i < 16 ? bytes[j] << 24 | bytes[j + 1] << 16 | bytes[j + 2] << 8 | bytes[j + 3] :
+        w[i - 16] + (turn(x, 7) ^ turn(x, 18) ^ x >>> 3) + w[i - 7] + (turn(y, 17) ^ turn(y, 19) ^ y >>> 10) | 0;
+      const t = h + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (e & f ^ ~e & g) + K[i] + w[i] | 0;
+      const u = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
+      [a, b, c, d, e, f, g, h] = [t + u | 0, a, b, c, d + t | 0, e, f, g];
+    }
+    [a, b, c, d, e, f, g, h].forEach((value, i) => H[i] = H[i] + value | 0);
+  }
+  return H.map(value => (value >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+// Answers of the robot: #0 open, #1 PIN needed, #2 wrong, #3 too many errors, #4 new PIN stored, #5 not stored,
+// #6 and #7 the same for the password of its Wi-Fi. After 1, 2, 3 there is the number for the main password.
+function onPinReply(code, number) {
+  if (code > '5') return showOwnWifi(code == '6');
+  if (number) robotNumber = number;
   endSaving(code == '4');
   if (code > '3') return;
   pinAsked = code != '0';
@@ -722,8 +854,14 @@ $('savePin').onclick = () => {
 };
 $('pinEnter').onclick = () => {
   sentKey = $('pinInput').value;
-  if (sentKey) send('n ' + sentKey);
+  if (sentKey) send('n ' + (/^\d{4}$/.test(sentKey) ? sentKey : '=' + sha256(robotNumber + ':' + sentKey)));
 };
+function showOwnWifi(stored) {
+  $('ownWifiText').textContent = stored ?
+    tr('Fatto. Leggila adesso sullo schermo del robot: vale dalla prossima accensione.',
+      'Done. Read it now on the screen of the robot: it counts from the next power-on.') :
+    tr('Non salvata, riprova.', 'Not saved, try again.');
+}
 $('pinInput').onkeydown = event => {
   if (event.key == 'Enter') $('pinEnter').onclick();
 };
@@ -758,7 +896,7 @@ function connect() {
   };
   socket.onmessage = event => {
     lastNews = Date.now();
-    if (event.data[0] == '#') return onPinReply(event.data[1]);
+    if (event.data[0] == '#') return onPinReply(event.data[1], event.data.slice(3));
     showNews(event.data.split('|'));
   };
   socket.onclose = () => {
@@ -780,6 +918,7 @@ function send(message) {
 // The line the robot sends once a second.
 function showNews(news) {
   const [command, dbm, robotGait, light, percent, volts, lowPower, theme, robotLanguage, robotHasPin, robotStops] = news;
+  const [robotTail, life, pan, , roof, front, grip, legs] = news.slice(17);  // after the six of the map
   const stopped = stops !== '' && stops !== robotStops;
   stops = robotStops;
   // The robot asks for the PIN before sending any news: news without the question means that it is not needed.
@@ -797,8 +936,24 @@ function showNews(news) {
   body.classList.toggle('slow', measured && volts < 7);  // the robot takes only slow steps
   gait = robotGait;
   resting = lowPower == '1';
-  markChoice('gait', measured && volts < 7 ? 0 : gait);
+  markChoice('gait', measured && volts < 7 ? 0 : roof == '1' && gait == 2 ? 1 : gait);  // with the camera it does not run
   markChoice('light', light);
+  markChoice('tail', tail = robotTail);
+  markChoice('life', life);
+  markChoice('camera', roof);
+  markChoice('legs', legs);
+  $('frontSet').hidden = !(front >= 0);  // only with the sensor
+  markChoice('front', front > 0 ? 1 : 0);
+  obstacle = front == 2;
+  $('camera').hidden = roof != '1';
+  const gripper = grip > 0;
+  $('gripper').hidden = !gripper;
+  markChoice('gripper', gripper ? 1 : 0);
+  // With the camera it would tip over, or stay down; with the gripper it would push it into the floor.
+  for (const move of ['wave', 'box']) buttonOf(move).hidden = roof == '1';
+  for (const move of ['bow', 'pushup', 'shake', 'dance', 'level']) buttonOf(move).hidden = gripper;
+  buttonOf('worm').hidden = roof == '1' || gripper;
+  if (Date.now() - panTouched > 1500) $('pan').value = -pan;
   setTheme(theme);
   // It does not walk although the stick is pushed: STOP from another phone, or a fall. Only a new touch counts.
   if (pushedAt && command != 'drive' && Date.now() - pushedAt > 1200) releaseStick();
@@ -828,6 +983,7 @@ let doing = '', since = 0, lasts = 0, homeFrom = 0;  // the running move: when i
 let asked = '', askedAt = 0, answers = 0;  // the move just ordered, until the news say that it has begun
 let said = '', saidUntil = 0;              // a sentence for a few seconds
 let ownStop = 0, stopAt = 0, stopLost = false;  // STOP pressed here: when; not confirmed yet; never confirmed
+let tail = 0, panTouched = 0, obstacle = false;
 let fallen = false, flat = false, resting = false, gait = 1, sitting = true;
 
 function say(text, seconds) {
@@ -851,7 +1007,7 @@ function showCommand(command, news) {
     doing = command;
     mark(command, 'now');
   }
-  if (asked && command == asked) asked = '';
+  if (asked && command && (command == asked || asked == 'something')) asked = '';  // “something” begins with its own name
   // Two answers and it does something else: it has not heard, or it could not.
   if (asked && news && ++answers > 1 && Date.now() - askedAt > 1500) {
     say(tr('Non \u00e8 partito, premi ancora', 'It did not start, press again'), 4);
@@ -873,6 +1029,7 @@ function showStatus() {
     stopLost ? tr('STOP non confermato', 'STOP not confirmed') :
     fallen ? tr('Sono caduto', 'I fell') :
     stopAt ? tr('Mando lo STOP...', 'Sending STOP...') :
+    obstacle && doing ? tr('Ho qualcosa davanti', 'Something is in front of me') :
     doing ? DOING[doing] ? tr(...DOING[doing]) : buttonOf(doing) ? buttonOf(doing).textContent : tr('faccio la mossa', 'doing the move') :
     said ? said :
     asked ? tr('Chiedo al robot...', 'Asking the robot...') :
@@ -903,6 +1060,7 @@ function showNotice() {
       tr('Rimettimi dritto sul pavimento e togli le mani. Poi muovi la levetta o scegli una mossa.',
          'Put me upright on the floor and take your hands away. Then push the stick or choose a move.')] : null;
   $('notice').hidden = !notice;
+  $('getUp').hidden = !(connected() && !stopLost && fallen && tail > 0);
   body.classList.toggle('warned', !!notice);
   body.classList.toggle('off', !connected());
   $('notice').className = connected() ? '' : 'late';  // a short gap is not worth a word
@@ -946,6 +1104,7 @@ setInterval(() => {
 const joystick = $('joystick'), knob = $('knob'), way = $('way');
 let pointer = null, touchedAt = 0, pushedAt = 0, x = 0, y = 0;  // pushedAt: 0 = the stick is in the centre
 let touchStops = '';  // the STOPs known when the finger went down: after another one the robot ignores this touch
+let across = false;  // left and right walk sideways instead of turning
 let gripX = 0, gripY = 0;  // where the thumb landed near the centre: there is its zero, no need to look for it
 
 function moveStick(event) {
@@ -1023,8 +1182,18 @@ joystick.onpointermove = event => {
 joystick.onpointerup = joystick.onpointercancel = joystick.onlostpointercapture = event => {
   if (event.pointerId === pointer) releaseStick();
 };
+// On the touch, as for the speed: the other thumb can be on the stick.
+$('across').onpointerdown = $('across').onclick = event => {
+  if (event.type == 'click' && event.detail) return;
+  across = !across;
+  body.classList.toggle('across', across);
+  $('across').setAttribute('aria-pressed', across);
+  if (navigator.vibrate) navigator.vibrate(8);
+};
 setInterval(() => {
-  if (pointer !== null) send(`g ${x.toFixed(2)} ${y.toFixed(2)} ${touchStops}`);
+  if (pointer === null) return;
+  const turn = across ? 0 : x, aside = across && x ? ' ' + x.toFixed(2) : '';
+  send(`g ${turn.toFixed(2)} ${y.toFixed(2)} ${touchStops}${aside}`);
 }, 120);
 // No news for too long: close, and connect() starts again. In low power the news comes every 5 s, so the short limit
 // counts from the touch.
@@ -1057,7 +1226,7 @@ for (const id of ['stop', 'pinStop']) {
   $(id).onclick = event => { if (!event.detail) stopRobot() };
 }
 // First letter of the message for each choice.
-for (const [name, letter] of [['light', 'l'], ['theme', 't'], ['language', 'i']])
+for (const [name, letter] of [['light', 'l'], ['theme', 't'], ['language', 'i'], ['tail', 'u'], ['life', 'j'], ['camera', 'o'], ['front', 'D'], ['gripper', 'G'], ['legs', 'L']])
   document.querySelectorAll(`[data-${name}]`).forEach(button => button.onclick = () => {
     const value = button.dataset[name];
     send(letter + ' ' + value);
@@ -1085,6 +1254,15 @@ document.querySelectorAll('[data-command]').forEach(button => button.onclick = (
   }
 });
 
+// The camera: at most ten orders a second under the finger, and always the last one.
+let panTimer = 0;
+$('pan').oninput = () => {
+  panTouched = Date.now();
+  panTimer = panTimer || setTimeout(() => {
+    panTimer = 0;
+    send('v ' + -$('pan').value);
+  }, 100);
+};
 // The four pages: a touch on the name, or a swipe.
 const pages = $('pages'), tabs = [...document.querySelectorAll('nav button')];
 let page = 0;
