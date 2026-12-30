@@ -14,6 +14,13 @@ The PC's webcam looks at the floor, the PC works out the way and the robot only 
   source ~/sesame-venv/bin/activate      # again in every new terminal
   ```
 
+- **The size of your tiles.** Without it the programs take 40 cm, as on our floor, and with other tiles all the distances are wrong: the robot would pass too close to things. Measure from one joint to the next, in cm, and write it in every new terminal before starting a program:
+
+  ```bash
+  export SESAME_TILE_CM=30
+  ```
+
+  Tried on a real floor only with 40 cm, on drawn floors also with 30, 45 and 60 cm. The tiles must be square. On wood, carpet or a floor without joints this guide does not work; the joystick and the rest of the robot do.
 - Only for "Come to me": a model that recognises people. It is the ONNX file of [onnx-community/yolov10n](https://huggingface.co/onnx-community/yolov10n), to save as `~/.cache/sesame-navigation/people.onnx`. It is not included here: the original YOLOv10 has the AGPL-3.0 licence. Without it the page says so and everything else works.
 - The robot program and these programs must be of the same version: update both together.
 
@@ -34,7 +41,7 @@ What it does by itself:
 - It stops when the robot falls, disconnects or does not move on, when its balance sensor or the webcam gives nothing new, when somebody stops it from the phone, and after 60 seconds (90 for "Come to me").
 - It refuses a point on an obstacle, outside the picture or without a free way.
 - If the PC goes silent, the robot stops within 0.7 seconds.
-- It keeps the map on the robot's phone page right: its real place, and the things on the floor as obstacles. The tiles are taken as 40 cm wide; for others set `SESAME_TILE_CM`.
+- It keeps the map on the robot's phone page right: its real place, and the things on the floor as obstacles.
 
 These are programs, not a safety device: they see only what the webcam frames.
 

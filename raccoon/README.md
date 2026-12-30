@@ -108,8 +108,9 @@ Stick, speeds and **STOP** are always there, under your thumbs. Above them there
 and **Settings**; swipe or touch their names. While you drive they make room for the floor. The first line says what the robot
 is doing and how long is left. Under **Settings** you can put the stick on the right.
 
-The **map** shows the floor in tiles of 40 cm, the robot, where it has been and the start (green flag). Turn it with a
-finger. **Back to the start** makes the robot walk back by itself; STOP, the stick or a fall end it. **The start is
+The **map** shows the floor in squares, the robot, where it has been and the start (green flag). Turn it with a finger. The
+squares are 40 cm wide, like the tiles of our floor: choose the size of yours under **Settings > Tiles**. It changes only
+the drawing: the robot walks on any floor. **Back to the start** makes the robot walk back by itself; STOP, the stick or a fall end it. **The start is
 here** puts the start where the robot is now: press it after you have carried the robot, because it does not notice. The
 place is an estimate, from the steps and the balance sensor. Measured with a webcam on a tiled floor, walks with curves:
 back at the start it was off by 6 cm (14 at worst) after walks of 0.3 to 1.6 metres, and by 9 cm (20 at worst) after 1.8

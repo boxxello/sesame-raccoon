@@ -3,7 +3,7 @@
 // STOP, which are in phone-page.h, work even if the map does not. No library: a floor in perspective on a canvas.
 const char map_js[] PROGMEM = R"MAP(
 // Uses tr() and $() of the main page. showMap(news) is called with every line of news.
-const TILE = 40;  // cm, the tiles of the floor
+let TILE = 40;  // cm, the tiles of the floor: only for the lines on the map, setTile() changes it
 const ROUND = 28;  // corners of what is round
 const FLAG = [-9.4, 6.6];  // on the edge of the start: in the middle it would go through the robot
 const mapView = $('mapView');
@@ -11,6 +11,14 @@ const place = { x: 0, y: 0, direction: 0, sure: true, start: '', map: '' };  // 
 const drawn = { x: 0, y: 0, direction: 0 };  // what is on the screen, it goes gently towards the last news
 let obstacles = [], trail = [], mapTurn = -.5, mapFinger = null, mapFingerX = 0;
 let mapAsked = '', mapWaiting = false, mapDrawing = false, mapEye = null, mapFrame = null, legsPhase = 0;
+
+// The size of the tiles is of the house, not of the robot: this phone remembers it.
+function setTile(value) {
+  TILE = [30, 40, 45, 50, 60].includes(+value) ? +value : 40;
+  try { localStorage.tile = TILE } catch (e) {}
+  markChoice('tile', TILE);
+  if (mapFrame) drawSoon();
+}
 
 // The part of the canvas that nothing covers: above the pages, and down to the grip while a thumb is on the stick.
 function frameMap() {
@@ -281,5 +289,9 @@ mapView.onpointerup = mapView.onpointercancel = mapView.onlostpointercapture = e
   if (event.pointerId === mapFinger) mapFinger = null;
 };
 window.addEventListener('resize', frameMap);
+document.querySelectorAll('[data-tile]').forEach(button => button.onclick = () => setTile(button.dataset.tile));
+let tileKept = 40;
+try { tileKept = localStorage.tile } catch (e) {}
+setTile(tileKept);
 mapNews ? showMap(mapNews) : drawSoon();
 )MAP";

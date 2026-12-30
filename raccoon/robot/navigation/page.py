@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
                     msg = nav.msg if nav.sure else WHICH
                 details = ""
                 if nav.body:
-                    where = "-" if pos is None else f"{pos[0]:.1f} ; {pos[1]:.1f} tiles"
+                    where = "-" if pos is None else f"{pos[0] * SQUARE_CM:.0f} ; {pos[1] * SQUARE_CM:.0f} cm"
                     details = (
                         f"gyroscope {nav.heading:.0f} degrees, tilt {nav.body['tilt']:.0f}, "
                         f"position {where}"

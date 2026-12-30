@@ -3,7 +3,7 @@
 Usage, from this folder: simulated_robot.py SEED FLOOR_PHOTO [-v]
 FLOOR_PHOTO is a 1280x720 picture of the empty floor, taken with `webcam.sh photo FILE.jpg`.
 The seed picks start, direction and goal at random; some seeds start cut by the edge of the picture.
-Speeds as measured: 0.2 tiles/s, 65 degrees/s, image 0.3 s late.
+Speeds as measured: 0.2 squares of 40 cm/s, 65 degrees/s, image 0.3 s late.
 """
 
 import os
@@ -20,7 +20,7 @@ FOLDER = os.path.dirname(N.MEMORY)
 CUTOUT = cv2.imread(os.path.join(HERE, "robot.png"), cv2.IMREAD_UNCHANGED)  # by crop_robot.py
 ALPHA = CUTOUT[..., 3].astype(np.float32) / 255
 CUTOUT = CUTOUT[..., :3]
-CUTOUT_SCALE = 142.0  # pixels of half a tile where the cutout was taken
+CUTOUT_SCALE = 142.0  # pixels of half a square where the cutout was taken
 
 
 class SimulatedRobot:

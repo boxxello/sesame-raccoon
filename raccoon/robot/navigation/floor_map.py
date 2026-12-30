@@ -1,7 +1,8 @@
 """From the webcam image to a plan of the floor: free floor, things on it, position of the robot.
 
-Coordinates are in tiles, x to the right and y towards the webcam (clockwise = positive, seen from
-above).
+Coordinates are in squares of 40 cm, x to the right and y towards the webcam (clockwise = positive,
+seen from above). The tiles of the floor can have any size, told by SESAME_TILE_CM: they become
+squares here, once, so that the size of the robot and all the distances stay right on every floor.
 """
 
 import os
@@ -13,8 +14,23 @@ import time
 from floor import calibrate
 
 LIVE = os.environ.get("LIVE", os.path.expanduser("~/.cache/sesame-navigation/video/live.jpg"))
-PX = 40  # pixels per tile in the plan
-RADIUS = 0.27  # of the robot with its legs, in tiles
+SQUARE_CM = 40  # our unit of length
+PX = 40  # pixels per square in the plan
+RADIUS = 0.27  # of the robot with its legs, in squares
+
+
+def tile_size(text):
+    """Side of a tile in squares, from the centimetres written in SESAME_TILE_CM."""
+    try:
+        cm = float(text.replace(",", "."))
+    except ValueError:
+        cm = 0
+    if not 10 <= cm <= 200:
+        raise SystemExit("SESAME_TILE_CM is the side of a floor tile in cm, from 10 to 200")
+    return cm / SQUARE_CM
+
+
+TILE = tile_size(os.environ.get("SESAME_TILE_CM", "40"))
 cv2.setNumThreads(1)
 
 
@@ -49,7 +65,7 @@ def grab():
 
 
 class FloorMap:
-    """H turns image pixels into tiles, M turns image pixels into pixels of the plan."""
+    """H turns image pixels into squares, M turns image pixels into pixels of the plan."""
 
     def __init__(self, n=12):
         frames = []
@@ -73,6 +89,7 @@ class FloorMap:
         H = np.array([[np.cos(t), -np.sin(t), 0], [np.sin(t), np.cos(t), 0], [0, 0, 1]]) @ H
         zero = np.round(project(H, [(w / 2, h / 2)])[0])
         H = np.array([[1, 0, -zero[0]], [0, 1, -zero[1]], [0, 0, 1.0]]) @ H
+        H = np.diag([TILE, TILE, 1.0]) @ H  # from here on squares, no more tiles
         corners = project(H, [(0, h * 0.1), (w, h * 0.1), (w, h), (0, h)])
         self.origin = np.floor(np.maximum(corners.min(0), project(H, [(w / 2, h * 0.8)])[0] - 7))
         end = np.ceil(np.minimum(corners.max(0), project(H, [(w / 2, h * 0.8)])[0] + 7))
@@ -99,11 +116,11 @@ class FloorMap:
         self.median = np.median(np.stack(frames), 0).astype(np.uint8)
 
     def to_floor(self, p):
-        """Image pixels -> tiles."""
+        """Image pixels -> squares."""
         return cv2.perspectiveTransform(np.array([[p]], np.float32), self.H)[0, 0]
 
     def to_image(self, p):
-        """Tiles -> image pixels."""
+        """Squares -> image pixels."""
         return cv2.perspectiveTransform(np.array([[p]], np.float32), np.linalg.inv(self.H))[0, 0]
 
     def find_things(self, image):
@@ -149,7 +166,7 @@ class FloorMap:
             foot = (x + w / 2, min(y + h * 0.72, self.h - 1))
             floor = self.to_floor(foot)
             q = [self.to_image(floor + d) for d in ((0, 0), (1, 0), (0, 1))]
-            # rel = area in tiles: the real robot is about 0.1-0.2
+            # rel = area in squares: the real robot is about 0.1-0.2
             tile_area = abs(np.linalg.det(np.array([q[1] - q[0], q[2] - q[0]])))
             found.append(
                 dict(

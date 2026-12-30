@@ -34,13 +34,13 @@ from simulated_robot import Simulation
 REAL_GRAB, REAL_TIME = floor_map.grab, floor_map.time
 
 
-def drawn_floor():
-    """Tiles with dark joints, seen as the webcam sees them."""
+def drawn_floor(tile=1.0):
+    """Tiles with dark joints, seen as the webcam sees them. Their side is in squares of 40 cm."""
     tiles = np.array([[0, 0], [2, 0], [0, 2], [2, 2]], np.float32)
     seen = np.array([[327, 523], [927, 412], [166, 122], [650, 121]], np.float32)
     H = cv2.getPerspectiveTransform(tiles, seen)
     image = np.full((720, 1280, 3), (92, 98, 104), np.uint8)
-    for i in range(-4, 9):
+    for i in np.arange(-4, 8.01, tile):
         for line in ([[i, -4], [i, 8]], [[-4, i], [8, i]]):
             a, b = cv2.perspectiveTransform(np.array([line], np.float32), H)[0]
             cv2.line(image, tuple(map(int, a)), tuple(map(int, b)), (74, 79, 84), 3)
@@ -830,6 +830,28 @@ class Calibration(unittest.TestCase):
 
     def test_double_joint_counts_once(self):
         self.assertEqual(self.crossings((100, 109, 500), (100, 500))[2], 4)
+
+    def test_tiles_of_other_sizes(self):
+        """The same place, the same centimetres, whatever the tiles: the robot does not change size."""
+        self.addCleanup(setattr, floor_map, "TILE", floor_map.TILE)
+        self.addCleanup(setattr, floor_map, "grab", floor_map.grab)
+        pairs = [((400, 450), (800, 400)), ((640, 300), (640, 520)), ((500, 380), (820, 560))]
+        for cm in (30, 45, 60):
+            image = drawn_floor(cm / 40)
+            floor_map.grab = lambda: image
+            floor_map.TILE = floor_map.tile_size(str(cm))
+            other = floor_map.FloorMap(1)
+            for a, b in pairs:
+                right = np.hypot(*(MAP.to_floor(a) - MAP.to_floor(b)))
+                found = np.hypot(*(other.to_floor(a) - other.to_floor(b)))
+                self.assertAlmostEqual(found / right, 1, delta=0.05, msg=f"tiles of {cm} cm")
+
+    def test_size_of_the_tiles(self):
+        self.assertEqual(floor_map.tile_size("40"), 1)
+        self.assertAlmostEqual(floor_map.tile_size("33,3"), 0.8325)
+        for wrong in ("", "big", "0", "-40", "0.4", "nan"):
+            with self.assertRaises(SystemExit, msg=wrong):
+                floor_map.tile_size(wrong)
 
     def test_drawn_floor(self):
         H, _, n = floor.calibrate([cv2.cvtColor(FLOOR, cv2.COLOR_BGR2GRAY)])

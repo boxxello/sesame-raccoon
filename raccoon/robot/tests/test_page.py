@@ -594,6 +594,22 @@ def test_keys(browser):
     phone.close("keys")
 
 
+def test_tiles(browser):
+    """The phone remembers the size of the tiles; what it does not know becomes 40."""
+    phone = Phone(browser, False)
+    phone.page.tap("nav button:text-is('Settings')")
+    phone.wait(600)
+    phone.page.tap("[data-tile='30']")
+    phone.open()
+    check("tiles: remembered", phone.run("TILE") == 30, phone.run("TILE"))
+    check("tiles: the choice is lit", phone.run("document.querySelector(`[data-tile='30']`).className") == "on")
+    for wrong in ("0", "-5", "abc", "1e9"):
+        phone.run(f"localStorage.tile = '{wrong}'")
+        phone.open()
+        check(f"tiles: {wrong} becomes 40", phone.run("TILE") == 40, phone.run("TILE"))
+    phone.close("tiles")
+
+
 def test_map(browser):
     """The map next to the joystick: it follows the news, turns with a finger, never touches stick and STOP."""
     phone = Phone(browser)
@@ -618,6 +634,13 @@ def test_map(browser):
     still = phone.run(picture)
     phone.wait(300)
     check("map: then it stands still", phone.run(picture) == still)
+    phone.run("document.querySelector(`[data-tile='60']`).click()")
+    phone.wait(300)
+    check("map: tiles of another size", phone.run(picture) != still and phone.run("TILE") == 60)
+    check("map: their size is not for the robot", not [k for k in phone.log() if "60" in k])
+    phone.run("document.querySelector(`[data-tile='40']`).click()")
+    phone.wait(300)
+    check("map: and back", phone.run(picture) == still)
     asked = phone.requests.count("/map")
     phone.run("socketNow().news(); socketNow().news()")
     phone.wait(100)

@@ -22,11 +22,11 @@ import heapq
 import urllib.request
 import websocket
 import floor_map
-from floor_map import FloorMap, grab, Halt, PX, RADIUS
+from floor_map import FloorMap, grab, Halt, PX, RADIUS, SQUARE_CM
 from robot_map import RobotMap
 
 IP = os.environ.get("SESAME_IP", "sesame-robot.local")
-CELLS = 10  # cells of the search grid per tile, on each side
+CELLS = 10  # cells of the search grid per square, on each side
 MEMORY = os.path.expanduser("~/.cache/sesame-navigation/memory.json")
 os.makedirs(os.path.dirname(MEMORY), exist_ok=True)
 STICK_LASTS = 0.5  # seconds from the last good picture: then the stick is not sent any more
@@ -62,7 +62,7 @@ def stop_by_http():
 
 
 class Navigator:
-    """Positions are in tiles, boxes are (x, y, w, h) in image pixels, angles are in degrees.
+    """Positions are in squares of 40 cm, boxes are (x, y, w, h) in image pixels, angles are in degrees.
 
     stick: what the robot is told now, (x, y) or None; it is sent until `expires`.
     order: number of the last order (a click or STOP); trip: the order the running trip obeys.
@@ -381,7 +381,7 @@ class Navigator:
         return True
 
     def as_obstacle(self, box):
-        """Middle and radius, in tiles, of what stands on the floor."""
+        """Middle and radius, in squares, of what stands on the floor."""
         x, y, w, h = box
         foot = min(y + h * 0.85, self.map.h - 1)
         a, b = self.map.to_floor((x, foot)), self.map.to_floor((x + w, foot))
@@ -480,13 +480,13 @@ class Navigator:
     # ---- route
 
     def plan(self, mask):
-        """A mask of the image seen from above, PX pixels per tile."""
+        """A mask of the image seen from above, PX pixels per square."""
         return cv2.warpPerspective(
             mask, self.map.M, (self.map.plan_w, self.map.plan_h), flags=cv2.INTER_NEAREST
         )
 
     def room(self):
-        """Tiles from the centre of the robot to the nearest thing, specks left out."""
+        """Squares from the centre of the robot to the nearest thing, specks left out."""
         plan = self.plan(self.things)
         x, y = np.clip(
             (self.pos - self.map.origin) * PX, 0, [self.map.plan_w - 1, self.map.plan_h - 1]
@@ -494,7 +494,7 @@ class Navigator:
         return cv2.distanceTransform((plan == 0).astype(np.uint8), cv2.DIST_L2, 5)[y, x] / PX
 
     def free_cells(self):
-        """Grid of CELLS x CELLS per tile.
+        """Grid of CELLS x CELLS per square.
 
         True where the robot can stand without touching anything and the webcam sees all of it, not
         covered by other things.
@@ -515,20 +515,20 @@ class Navigator:
 
             c, a, b = seen((0, 0)), seen((0.5, 0)), seen((0, 0.5))
             u, v = a - c, b - c
-            tile = 2 * np.hypot(u[:, 0], u[:, 1])  # one tile there, in pixels
+            square = 2 * np.hypot(u[:, 0], u[:, 1])  # one square there, in pixels
             area = 4 * np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
             self.robot_boxes = np.stack(
                 [
-                    c[:, 0] - 0.27 * tile,
-                    c[:, 1] - 0.4 * tile,
-                    c[:, 0] + 0.27 * tile,
-                    c[:, 1] + 0.17 * tile,
+                    c[:, 0] - 0.27 * square,
+                    c[:, 1] - 0.4 * square,
+                    c[:, 0] + 0.27 * square,
+                    c[:, 1] + 0.17 * square,
                 ],
                 1,
             )
             self.robot_boxes_ok = (
                 (area > 10000)
-                & (tile < 900)
+                & (square < 900)
                 & (self.robot_boxes[:, 0] > 8)
                 & (self.robot_boxes[:, 1] > 4)
                 & (self.robot_boxes[:, 2] < self.map.w - 8)
@@ -556,7 +556,7 @@ class Navigator:
     def find_path(self, start, end, reach=0.0):
         """The points to go through: A* on the free cells, a little away from the obstacles.
 
-        reach: if the end is not free, how far from it (in tiles) the path may finish.
+        reach: if the end is not free, how far from it (in squares) the path may finish.
         Raises Halt if there is no way.
         """
         free = self.free_cells()
@@ -568,7 +568,7 @@ class Navigator:
             return y, x
 
         def nearest(c, within):
-            """The free cell nearest to c, None if it is farther than `within` tiles."""
+            """The free cell nearest to c, None if it is farther than `within` squares."""
             away = np.hypot(Y - c[0], X - c[1]) / CELLS
             if not len(away) or away.min() > within:
                 return None
@@ -688,7 +688,7 @@ class Navigator:
         """Walks straight and watches which way it moves: that tells where it points.
 
         It turns back near the edge of the picture and near a thing, but only if what we follow has
-        moved: otherwise it is not the robot. 0.3 tiles are enough.
+        moved: otherwise it is not the robot. 0.3 squares are enough.
         """
         not_the_robot = "what I followed does not move, it was not the robot: click again"
 
@@ -789,7 +789,7 @@ class Navigator:
         return self.map.to_floor(((x1 + x2) / 2, min(y2, self.map.h - 1))), "person recognised"
 
     def go(self, goal, trip=None, arrive=0.15, limit=60, reach=0.0):
-        """Walks to goal; True if it got within `arrive` tiles before `limit` seconds.
+        """Walks to goal; True if it got within `arrive` squares before `limit` seconds.
 
         The reason is in self.msg.
 
@@ -849,8 +849,8 @@ class Navigator:
                     self.look()
                     self.check()
                     if np.hypot(*(self.route[0] - self.pos)) < arrive:
-                        self.msg = "arrived, %.2f tiles from the point" % np.hypot(
-                            *(self.goal - self.pos)
+                        self.msg = "arrived, %.0f cm from the point" % (
+                            np.hypot(*(self.goal - self.pos)) * SQUARE_CM
                         )
                         return True
                     progress = []

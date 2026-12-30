@@ -357,13 +357,16 @@ nav .on { color: var(--onText); background: var(--on) }
       <button data-theme="0">Raccoon</button><button data-theme="1">Boxer</button></div></div>
     <div class="set"><h2>Stick</h2><div class="choice">
       <button data-hand="0">On the left</button><button data-hand="1">On the right</button></div></div>
+    <div class="set"><h2>Tiles, cm</h2><div class="choice">
+      <button data-tile="30">30</button><button data-tile="40">40</button><button data-tile="45">45</button><button data-tile="50">50</button><button data-tile="60">60</button></div>
+      <p>The squares drawn on the map. The robot walks on any floor.</p></div>
     <div class="set"><h2>Eye light</h2><div class="choice">
       <button data-light="0">Off</button><button data-light="1">Low</button><button data-light="2">Medium</button><button data-light="3">High</button></div></div>
     <div class="set"><h2>Battery</h2><div class="row">
       <button data-command="z">Low power</button><button data-command="c">Battery charged</button></div>
       <p>After every charge press “Battery charged”: from there the robot estimates how much is left (~ means about).</p></div>
     <div class="set"><h2>Compass</h2><button data-command="p turns">Turn 5 times</button>
-      <p>To do once, it finds the way back better. First put the robot along the line between two tiles.</p>
+      <p>To do once, it finds the way back better. First put the robot along a straight line, such as the one between two tiles.</p>
       <p>If it ends askew, straighten it with the stick. Then:</p>
       <button data-command="d" class="second">It is straight</button></div>
     <div class="set"><h2>PIN</h2><div class="row">
@@ -429,6 +432,9 @@ const ITALIAN = {
   'On the left': 'A sinistra',
   'On the right': 'A destra',
   'Phones on your saved home Wi-Fi are not asked for it.': 'Non si chiede ai telefoni sul Wi-Fi di casa salvato.',
+  'Tiles, cm': 'Piastrelle, cm',
+  'The squares drawn on the map. The robot walks on any floor.':
+    'I quadri disegnati sulla mappa. Il robot cammina su ogni pavimento.',
   'Eye light': 'Luce occhi',
   'Off': 'Spenta',
   'Low': 'Bassa',
@@ -440,8 +446,8 @@ const ITALIAN = {
   'After every charge press “Battery charged”: from there the robot estimates how much is left (~ means about).':
     'Dopo ogni ricarica premi «Batteria carica»: da l\u00ec il robot stima quanto resta (~ vuol dire circa).',
   'Compass': 'Bussola',
-  'To do once, it finds the way back better. First put the robot along the line between two tiles.':
-    'Da fare una volta, poi torna indietro meglio. Prima metti il robot lungo la riga tra due piastrelle.',
+  'To do once, it finds the way back better. First put the robot along a straight line, such as the one between two tiles.':
+    'Da fare una volta, poi torna indietro meglio. Prima metti il robot lungo una riga dritta, per esempio tra due piastrelle.',
   'If it ends askew, straighten it with the stick. Then:': 'Se finisce storto, raddrizzalo con la levetta. Poi:',
   'Turn 5 times': 'Gira 5 volte',
   'It is straight': '\u00c8 dritto',

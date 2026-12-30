@@ -10,6 +10,7 @@ import sys
 import time
 import cv2
 from navigator import *
+from floor_map import TILE
 
 nav = Navigator()
 for name in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -27,9 +28,9 @@ try:
         if nav.body["stops"] != stops:
             sys.exit("somebody else stopped the robot, its motors are off")
         t = time.time()
-        ok = nav.go([float(v) for v in a.split(",")])
+        ok = nav.go([float(v) * TILE for v in a.split(",")])
         print(a, ok, nav.msg, "%.1f s" % (time.time() - t), end=" ")
-        print("now at", None if nav.pos is None else nav.pos.round(2), "facing", nav.facing())
+        print("now at", None if nav.pos is None else (nav.pos / TILE).round(2), "facing", nav.facing())
         for line in nav.log[::6]:
             print(" ", line)
         if not ok:

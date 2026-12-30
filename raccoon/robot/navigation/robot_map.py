@@ -1,15 +1,15 @@
 """Puts what the webcam sees on the map of the robot, the one next to the joystick on its page.
 
-The robot counts its steps from where it started, in centimetres; the webcam sees it on the tiles
-of the floor. The first time both know where it is, this finds how one plan lies on the other; from
+The robot counts its steps from where it started, in centimetres; the webcam sees it in squares
+of 40 cm, see floor_map.py. The first time both know where it is, this finds how one plan lies on the other; from
 then on it sends corrections ("x") and obstacles ("q"), see ../sesame-s3zero/place.h.
 """
 
 import os
 import time
 import numpy as np
+from floor_map import SQUARE_CM
 
-TILE_CM = float(os.environ.get("SESAME_TILE_CM", 40))
 OBSTACLES = 24  # as in place.h
 FIELDS = 17  # of the news: the last six are x, y, direction, sure, start, map
 
@@ -30,7 +30,7 @@ def angle(way):
 
 
 class RobotMap:
-    """send(message) gives False if it could not leave. Positions in tiles, facing in degrees.
+    """send(message) gives False if it could not leave. Positions in squares, facing in degrees.
 
     start: number of the start on the robot, where it is on the plan of the webcam, and which way
         the robot looked there.
@@ -78,17 +78,17 @@ class RobotMap:
         return np.array([x, y]), float(np.interp(t, times, turns))
 
     def to_map(self, p):
-        """Tiles on the plan -> centimetres of the robot: right, ahead."""
+        """Squares on the plan -> centimetres of the robot: right, ahead."""
         _, origin, facing = self.start
         ahead, right = axes(facing)
-        d = (np.asarray(p, float) - origin) * TILE_CM
+        d = (np.asarray(p, float) - origin) * SQUARE_CM
         return float(d @ right), float(d @ ahead)
 
     def update(self, pos, facing, things, now=None):
         """After every look, at most once a second. now is when the picture was taken.
 
         facing can be None, it serves only to begin and after a fall.
-        things = [((x, y), radius), ...] in tiles.
+        things = [((x, y), radius), ...] in squares.
         """
         now = time.monotonic() if now is None else now
         if not self.heard or pos is None or now - self.last < 1:
@@ -99,7 +99,7 @@ class RobotMap:
                 return  # after a fall somebody must say where the start is
             face = facing + direction if self.face is None else self.face
             ahead, right = axes(face)
-            origin = np.asarray(pos, float) - (ahead * place[1] + right * place[0]) / TILE_CM
+            origin = np.asarray(pos, float) - (ahead * place[1] + right * place[0]) / SQUARE_CM
             if self.start is not None:
                 self.sent = {}  # with a new start the robot forgets them by itself
             self.start = (self.number, origin, face)
@@ -155,7 +155,7 @@ class RobotMap:
         """The obstacles, only what has changed."""
         start = self.number
         # The biggest ones first; those already there keep their number.
-        wanted = [(*self.to_map(p), r * TILE_CM) for p, r in things]
+        wanted = [(*self.to_map(p), r * SQUARE_CM) for p, r in things]
         wanted = sorted((w for w in wanted if w[2] > 2), key=lambda w: -w[2])[:OBSTACLES]
         free = set(range(OBSTACLES))
         new = []
