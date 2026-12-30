@@ -160,7 +160,8 @@ bad Wi-Fi the move can start some seconds later.
 ### Who can drive it: PIN and main password
 
 - Anyone near the robot can join its own network, because the password `12345678` is public. **Change it on the phone page:
-  Settings > The robot's own Wi-Fi**, at least 8 letters or numbers. It counts from the next power-on.
+  Settings > The robot's own Wi-Fi > New password.** The robot makes one and writes it on its screen: it counts from the next
+  power-on, and the screen shows it again when the robot is not on your home Wi-Fi.
 - **PIN:** 4 digits, chosen on the phone page. Off until you set it. The robot then asks every phone, except those that come
   through your saved home Wi-Fi: use a home network you trust.
 - **Main password:** the update password that you save with the cable (next section). It always works in place of the PIN, for

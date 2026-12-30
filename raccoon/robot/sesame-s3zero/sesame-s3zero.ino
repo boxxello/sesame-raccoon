@@ -380,9 +380,19 @@ void startOta() {
 }
 
 // putString() answers 0 both for an error and for an empty text: reading it again is the only sure way.
-// The password of the robot's own network: the one chosen on the phone page, or the factory one.
-bool ownPasswordChosen() { return prefs.getString("ap", "").length() >= 8; }
-String ownWifiPassword() { return ownPasswordChosen() ? prefs.getString("ap", "") : String(AP_PASS); }
+// The password of the robot's own network. The factory one is public: from the phone page the robot can be asked to make
+// one of its own. It never travels, the robot writes it on its screen: whoever has the robot in front of them can read it.
+String ownWifiPassword() {
+  String own = prefs.getString("ap", "");
+  return own.length() >= 8 ? own : String(AP_PASS);
+}
+
+String makePassword() {
+  static const char LETTERS[] = "abcdefghjkmnpqrstuvwxyz23456789";  // without those that look the same: i l o 0 1
+  String p;
+  for (int i = 0; i < 10; i++) p += LETTERS[esp_random() % (sizeof LETTERS - 1)];
+  return p;
+}
 
 bool saveText(const char *key, const String &text) {
   prefs.putString(key, text);
@@ -849,7 +859,7 @@ void announceNetwork(const String& ssid) {
 
 // OLED scroll text for AP-only operation (no station connection).
 void setApOnlyInfoText() {
-  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + (ownPasswordChosen() ? String(tr("la tua", "yours")) : String(AP_PASS)) +
+  wifiInfoText = "Connect to WiFi: " + String(AP_SSID) + "  |  Pass: " + ownWifiPassword() +
                  "  |  IP: " + WiFi.softAPIP().toString() + "  |  Captive Portal will auto-open!  |  ";
 }
 
@@ -860,6 +870,14 @@ void showWifiInfoNow() {
   firstInputReceived = false;
   lastInputTime = millis() - 30000;  // make the idle check pass immediately
   showingWifiInfo = false;           // let updateWifiInfoScroll re-init scroll state
+}
+
+// true = a password of its own, false = back to the factory one. It counts from the next power-on.
+bool changeOwnPassword(bool own) {
+  if (!saveText("ap", own ? makePassword() : String())) return false;
+  wifiInfoText = String(tr("Dalla prossima accensione  ", "From the next power-on  ")) + AP_SSID + "  |  Pass: " + ownWifiPassword() + "   ";
+  showWifiInfoNow();
+  return true;
 }
 
 // Blocking connect for the BOOT path only (the web server isn't running yet,

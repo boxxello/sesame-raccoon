@@ -289,11 +289,9 @@ void onDriveMessage(uint8_t n, WStype_t type, uint8_t *data, size_t length) {
       askKey(n, tooManyErrors() ? "#3" : "#2", true);
     return;
   }
-  if (data[0] == 'N' && (!needed || pinOk[n])) {  // N text = password of the robot's own Wi-Fi, N - = the factory one
-    String p = length > 2 ? String((const char *)data + 2, length - 2) : String();
-    bool good = p == "-" || (p.length() >= 8 && p.length() <= 63);
-    for (char c : p) good &= c > ' ' && c < 127;
-    ws.sendTXT(n, good && saveText("ap", p == "-" ? "" : p) ? "#6" : "#7");
+  if (data[0] == 'N' && (!needed || pinOk[n])) {  // N = a new password for the robot's own Wi-Fi, N - = the factory one
+    bool own = length == 1, factory = length == 3 && data[2] == '-';
+    ws.sendTXT(n, (own || factory) && changeOwnPassword(own) ? "#6" : "#7");
     return;
   }
   if (length > 40) return;

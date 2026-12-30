@@ -292,28 +292,32 @@ void testNewPin() {
   atHome(true);
 }
 
-// The password of the robot's own Wi-Fi, chosen on the phone page.
+// The robot makes the password of its own Wi-Fi, and only its screen says it.
 void testOwnPassword() {
   atHome(false);
   pin = "4826";
   enter(0, OWN);
-  check("own Wi-Fi: not without the PIN", say(0, "N a new password") == "#1" && !ownPasswordChosen());
+  check("own Wi-Fi: not without the PIN", say(0, "N") == "#1" && ownWifiPassword() == "12345678");
   say(0, "n 4826");
-  check("own Wi-Fi: the factory password", ownWifiPassword() == "12345678");
-  for (std::string bad : {"", "short12", "with space", "però-però", "tab\tinside"})
-    check("own Wi-Fi: refuses \"" + bad + "\"", say(0, "N " + bad) == "#7" && !ownPasswordChosen());
-  check("own Wi-Fi: refuses 64 letters", say(0, "N " + std::string(64, 'x')) == "#7" && !ownPasswordChosen());
+  for (std::string bad : {"N ", "N a password of mine", "Nx", "N --"})
+    check("own Wi-Fi: nobody chooses it, " + bad, say(0, bad) == "#7" && ownWifiPassword() == "12345678");
   prefs.full = true;
-  check("own Wi-Fi: memory full", say(0, "N new-password") == "#7");
+  check("own Wi-Fi: memory full", say(0, "N") == "#7" && ownWifiPassword() == "12345678");
   prefs.full = false;
-  check("own Wi-Fi: 63 letters", say(0, "N " + std::string(63, 'x')) == "#6" && ownWifiPassword().size() == 63);
-  check("own Wi-Fi: stored", say(0, "N new-password") == "#6" && ownWifiPassword() == "new-password");
-  setApOnlyInfoText();
-  check("own Wi-Fi: not on the screen", wifiInfoText.find("new-password") == std::string::npos && wifiInfoText.find("12345678") == std::string::npos);
+  std::string before;
+  for (int i = 0; i < 40; i++) {
+    world.dice += 7919;
+    std::string answer = say(0, "N"), now = ownWifiPassword();
+    check("own Wi-Fi: made " + now, answer == "#6" && now.size() == 10 && now != before &&
+                                        now.find_first_not_of("abcdefghjkmnpqrstuvwxyz23456789") == std::string::npos);
+    check("own Wi-Fi: on the screen, not on the network",
+          wifiInfoText.find(now) != std::string::npos && ws.reply.find(now) == std::string::npos);
+    before = now;
+  }
   setup();
-  check("own Wi-Fi: after the power-on", WiFi.ownPassword == "new-password");
-  check("own Wi-Fi: back to the factory one", (pin = "", enter(0, OWN), say(0, "N -")) == "#6" && ownWifiPassword() == "12345678");
-  pin = "";
+  check("own Wi-Fi: after the power-on", WiFi.ownPassword == before && wifiInfoText.find(before) != std::string::npos);
+  check("own Wi-Fi: back to the factory one",
+        (pin = "", enter(0, OWN), say(0, "N -")) == "#6" && ownWifiPassword() == "12345678");
   atHome(true);
 }
 

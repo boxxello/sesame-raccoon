@@ -535,7 +535,7 @@ def test_stop_in_view(browser):
 # What can be ordered with a button: nothing gets lost when the page changes.
 ORDERS = """p up|p down|p home|h|z|c|p turns|d|p level|p race|p box|p wag|p stretch|p spin|p square|p sleep|p wave|p dance
 |p bow|p point|p pushup|p shake|p cute|p shrug|p swim|p worm|p crab|f happy|f love|f surprised|f sad|f angry|f sleepy
-|f curious|f wink|f confused|f normal""".replace("\n", "").split("|")
+|f curious|f wink|f confused|f normal|N|N -""".replace("\n", "").split("|")
 
 
 def test_pages(browser):
@@ -927,28 +927,20 @@ def test_pin(browser, italian):
         right = hashlib.sha256(text.encode()).hexdigest()
         check(name + f"sha256 of {len(text)} letters", phone.run(f"sha256({text!r})") == right)
 
-    # The password of the robot's own Wi-Fi.
+    # The robot makes the password of its own Wi-Fi.
     phone.away()
-    for typed, sent in (
-        ("short", []),
-        ("with a space", []),
-        ("new-password", ["N new-password"]),
-        ("", ["N -"]),
+    for stored, says in (
+        (True, "Fatto" if italian else "Done"),
+        (False, "Non" if italian else "Not"),
     ):
         phone.log()
         phone.run(
-            f"document.getElementById('ownWifi').value = {typed!r}; document.getElementById('saveOwnWifi').click()"
+            f"robot.canSave = {str(stored).lower()}; document.querySelector('[data-command=\"N\"]').click()"
         )
-        phone.wait(50)
         log = [m for m in phone.log() if m[0] == "N"]
-        good = (
-            ("Salvata" if italian else "Saved")
-            if sent
-            else ("Non salvata" if italian else "Not saved")
-        )
         check(
-            name + f"own Wi-Fi, {typed!r}",
-            log == sent and phone.text("ownWifiText").startswith(good),
+            name + f"own Wi-Fi: {says}",
+            log == ["N"] and phone.text("ownWifiText").startswith(says),
             log,
         )
 
