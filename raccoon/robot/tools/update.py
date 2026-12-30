@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import time
+
 import link
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,14 +48,27 @@ except OSError as e:
 
 t = time.time()
 r = subprocess.run(
-    ["curl", "-q", "-sS", "-m", "90", "--digest", "-K", "-", "-F", f"file=@{FIRMWARE}"]
-    + ["-w", "\n%{http_code}", f"http://{link.IP}/update"],
+    [
+        "curl",
+        "-q",
+        "-sS",
+        "-m",
+        "90",
+        "--digest",
+        "-K",
+        "-",
+        "-F",
+        f"file=@{FIRMWARE}",
+        "-w",
+        "\n%{http_code}",
+        f"http://{link.IP}/update",
+    ],
     input=f"user = {quoted('sesame:' + password)}\n",
     capture_output=True,
     text=True,
 )
 answer, _, code = r.stdout.rpartition("\n")
-print((answer or r.stderr).strip(), f"({time.time()-t:.0f} s)")
+print((answer or r.stderr).strip(), f"({time.time() - t:.0f} s)")
 if r.returncode or code != "200" or "updated, restarting" not in answer:
     sys.exit("NOT updated" + (": wrong password" if code == "401" else ""))
 sent = time.monotonic()

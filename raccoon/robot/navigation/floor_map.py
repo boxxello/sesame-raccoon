@@ -8,9 +8,10 @@ squares here, once, so that the size of the robot and all the distances stay rig
 import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+import time
+
 import cv2
 import numpy as np
-import time
 from floor import calibrate
 
 LIVE = os.environ.get("LIVE", os.path.expanduser("~/.cache/sesame-navigation/video/live.jpg"))

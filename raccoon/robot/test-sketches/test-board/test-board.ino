@@ -1,5 +1,6 @@
 // Bench test of Sesame with the Waveshare ESP32-S3-Zero and Miuzei MG90S servos.
 // From firmware/debugging-firmware/sesame-motor-tester.ino of https://github.com/dorianborian/sesame-robot, Apache-2.0.
+// Original author: Dorian Todd, with the contributors of the project.
 // Changed: S3-Zero pins, 500-2500 us pulses, a screen test and the rest/stand poses.
 // Serial monitor: 115200, newline at the end of each line.
 #include <Arduino.h>

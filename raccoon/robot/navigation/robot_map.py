@@ -5,8 +5,8 @@ of 40 cm, see floor_map.py. The first time both know where it is, this finds how
 then on it sends corrections ("x") and obstacles ("q"), see ../sesame-s3zero/place.h.
 """
 
-import os
 import time
+
 import numpy as np
 from floor_map import SQUARE_CM
 
@@ -68,7 +68,7 @@ class RobotMap:
                 self.face = self.start[2] - self.heard[-1][3]
             self.heard, self.mark, self.before, self.number = [], None, None, number
         self.sure = bool(sure)
-        self.heard = self.heard[-20:] + [(now, x, y, direction)]
+        self.heard = [*self.heard[-20:], (now, x, y, direction)]
 
     def believed(self, t):
         """What the robot believed when a picture was taken: x, y, direction."""

@@ -7,8 +7,9 @@ Usage: test_theme.py OUT.png
 import sys
 import time
 import urllib.request
-import numpy as np
+
 import link
+import numpy as np
 from PIL import Image
 
 

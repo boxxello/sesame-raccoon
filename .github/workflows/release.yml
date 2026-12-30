@@ -1,0 +1,58 @@
+# A tag like v0.1.0 on main makes a DRAFT release with the compiled robot program and the gripper.
+# Somebody reads it and publishes it by hand. Started by hand it only builds the files, to try.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write # the draft release
+      id-token: write # the two of the proof that these files come from this source
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag is on main and has the version of pyproject.toml
+        id: version
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("raccoon/pyproject.toml", "rb"))["project"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          fi
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+      - run: arduino-cli compile --profile s3zero --output-dir out raccoon/robot/sesame-s3zero
+      - name: Files of the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir files
+          cp out/sesame-s3zero.ino.bin "files/sesame-raccoon-$VERSION-update.bin"
+          cp out/sesame-s3zero.ino.merged.bin "files/sesame-raccoon-$VERSION-usb.bin"
+          (cd raccoon/gripper && zip -qr "../../files/gripper-draft-$VERSION.zip" README.md gripper.png print step)
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+      - if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: files/*
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Sesame Raccoon $GITHUB_REF_NAME" --generate-notes --notes-file .github/release-notes.md files/*
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: files/
+          retention-days: 3

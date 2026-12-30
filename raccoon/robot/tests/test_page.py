@@ -10,6 +10,8 @@ Needs playwright and Google Chrome.
 import os
 import re
 import sys
+from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,11 +19,13 @@ PAGES = [a for a in sys.argv[1:] if a in ("main", "advanced")] or ["main", "adva
 SOURCE = next(
     (a for a in sys.argv[1:] if a not in PAGES), os.path.join(HERE, "../sesame-s3zero/phone-page.h")
 )
-HTML = re.search(r'R"HTML\((.*?)\)HTML"', open(SOURCE).read(), re.S).group(1)
+HTML = re.search(r'R"HTML\((.*?)\)HTML"', Path(SOURCE).read_text(), re.S).group(1)
 MAP_SOURCE = os.path.join(os.path.dirname(SOURCE), "map-page.h")
-MAP_JS = re.search(r'R"MAP\((.*?)\)MAP"', open(MAP_SOURCE).read(), re.S).group(1)
+MAP_JS = re.search(r'R"MAP\((.*?)\)MAP"', Path(MAP_SOURCE).read_text(), re.S).group(1)
 ADVANCED = os.path.join(os.path.dirname(SOURCE), "captive-portal.h")
-ADVANCED_HTML = re.search(r"rawliteral\((.*)\)rawliteral", open(ADVANCED).read(), re.S).group(1)
+ADVANCED_HTML = re.search(r"rawliteral\((.*)\)rawliteral", Path(ADVANCED).read_text(), re.S).group(
+    1
+)
 MAIN_PASSWORD = "main password, " + "x" * 48 + " "  # 64 characters, the longest the robot stores
 
 # Same rules as onDriveMessage() in drive.h. LOG = messages received by the robot.
@@ -233,7 +237,10 @@ def test_layout(browser, italian, width):
         if phone.run(OVERLAP):
             jumps.append(what + " (texts on top of each other)")
 
-    states = [f"robot.command = '{c}'" for c in "drive race square box stretch bow level".split()]
+    states = [
+        f"robot.command = '{c}'"
+        for c in ["drive", "race", "square", "box", "stretch", "bow", "level"]
+    ]
     states += ["robot.command = ''; robot.lowPower = 1", "robot.lowPower = 0; robot.percent = 5"]
     states += ["robot.percent = 100; robot.dbm = -65", "robot.dbm = -80", "robot.dbm = 0"]
     states += ["robot.volts = '7.9'", "robot.percent = -1", "robot.pin = '4826'", "robot.pin = ''"]
@@ -368,7 +375,11 @@ def test_stop_always(browser):
     phone.wait(300)
     log = phone.log()
     check("STOP always: the thumb slides onto it", log[-1:] == ["s"] and log.count("s") == 1, log)
-    check("STOP always: also over HTTP", sum("/cmd?stop=" in r for r in phone.requests) == 1, phone.requests)
+    check(
+        "STOP always: also over HTTP",
+        sum("/cmd?stop=" in r for r in phone.requests) == 1,
+        phone.requests,
+    )
     phone.lift()
 
     phone.log()
@@ -376,7 +387,11 @@ def test_stop_always(browser):
     page.set_viewport_size({"width": 844, "height": 390})
     phone.wait(300)
     log = phone.log()
-    check("STOP always: phone turned, the stick is let go", log[-1:] == ["r"] and log.count("r") == 1, log)
+    check(
+        "STOP always: phone turned, the stick is let go",
+        log[-1:] == ["r"] and log.count("r") == 1,
+        log,
+    )
     phone.lift()
     page.set_viewport_size({"width": 390, "height": 844})
 
@@ -385,13 +400,19 @@ def test_stop_always(browser):
     phone.wait(100)
     phone.run("robot.stops++; socketNow().news()")
     phone.wait(300)
-    check("STOP always: two presses are both mine", "motors off" in phone.text("statusText"), phone.text("statusText"))
+    check(
+        "STOP always: two presses are both mine",
+        "motors off" in phone.text("statusText"),
+        phone.text("statusText"),
+    )
     phone.close("STOP always")
 
     phone = Phone(browser, False)
     phone.context.add_init_script("""Object.defineProperty(window, 'localStorage',
       { get() { if (window.LOG_READY) throw new DOMException('no', 'SecurityError'); return {} } })""")
-    phone.html = phone.html.replace("const socketNow", "window.LOG_READY = true;\nconst socketNow", 1)
+    phone.html = phone.html.replace(
+        "const socketNow", "window.LOG_READY = true;\nconst socketNow", 1
+    )
     phone.open()
     phone.log()
     phone.hold_stick()
@@ -515,19 +536,33 @@ def test_pages(browser):
     """Four pages above, stick and STOP always below."""
     phone = Phone(browser, False)
     page = phone.page
-    orders = phone.run("[...document.querySelectorAll('[data-command]')].map(b => b.dataset.command)")
-    check("pages: every order has its button", sorted(orders) == sorted(ORDERS), set(orders) ^ set(ORDERS))
+    orders = phone.run(
+        "[...document.querySelectorAll('[data-command]')].map(b => b.dataset.command)"
+    )
+    check(
+        "pages: every order has its button",
+        sorted(orders) == sorted(ORDERS),
+        set(orders) ^ set(ORDERS),
+    )
     for number, title in enumerate(("Map", "Moves", "Faces", "Settings")):
         page.tap(f"nav button:text-is('{title}')")
         phone.wait(600)
-        shown = phone.run("[...document.querySelectorAll('section')].map(s => Math.round(s.getBoundingClientRect().left))")
+        shown = phone.run(
+            "[...document.querySelectorAll('section')].map(s => Math.round(s.getBoundingClientRect().left))"
+        )
         check(f"pages: {title}", shown[number] == 0, shown)
-        check(f"pages: {title}, stick and STOP", on_screen(phone, "stop") and on_screen(phone, "joystick"))
+        check(
+            f"pages: {title}, stick and STOP",
+            on_screen(phone, "stop") and on_screen(phone, "joystick"),
+        )
     phone.log()
     page.tap("nav button:text-is('Moves')")
     phone.wait(600)
     phone.hold_stick()
-    check("pages: only the floor while driving", not page.is_visible("nav") and phone.log()[-1:] == ["g 0.00 1.00"])
+    check(
+        "pages: only the floor while driving",
+        not page.is_visible("nav") and phone.log()[-1:] == ["g 0.00 1.00"],
+    )
     phone.lift()
     phone.wait(500)
     check("pages: back after driving", page.is_visible("nav") and phone.log()[-1:] == ["r"])
@@ -546,21 +581,35 @@ def test_what_it_does(browser):
     phone = Phone(browser, False)
     page = phone.page
     phone.run("robot.command = 'race'; socketNow().news()")
-    check("says: the move", phone.text("statusText").lower() == "ready, set, go!", phone.text("statusText"))
+    check(
+        "says: the move",
+        phone.text("statusText").lower() == "ready, set, go!",
+        phone.text("statusText"),
+    )
     check("says: the time left", re.search(r"\d s left", phone.text("time")), phone.text("time"))
     phone.run("robot.command = ''; socketNow().news()")
-    check("says: the move is over", phone.text("statusText") == "Connected" and not page.is_visible("#time"))
+    check(
+        "says: the move is over",
+        phone.text("statusText") == "Connected" and not page.is_visible("#time"),
+    )
 
     phone.run("document.querySelector(`[data-command='p wave']`).click()")
     phone.wait(100)
     check("says: asking", phone.text("statusText").startswith("Asking"), phone.text("statusText"))
     phone.wait(2600)
-    check("says: it did not start", "did not start" in phone.text("statusText"), phone.text("statusText"))
+    check(
+        "says: it did not start",
+        "did not start" in phone.text("statusText"),
+        phone.text("statusText"),
+    )
 
     phone.body = {"sensor": True, "tilt": 90}
     phone.run("robot.stops++; socketNow().news()")
     phone.wait(500)
-    check("says: it fell", phone.text("statusText") == "I fell" and "Put me upright" in phone.text("notice"))
+    check(
+        "says: it fell",
+        phone.text("statusText") == "I fell" and "Put me upright" in phone.text("notice"),
+    )
     phone.body = {"sensor": True, "tilt": 2}
     phone.wait(2000)
     check("says: upright again", not page.is_visible("#notice"))
@@ -568,12 +617,17 @@ def test_what_it_does(browser):
     phone.run("socketNow().send = () => {}")  # looks open, but nothing arrives any more
     page.tap("#stop")
     phone.wait(300)
-    check("says: sending STOP", "Sending STOP" in phone.text("statusText"), phone.text("statusText"))
+    check(
+        "says: sending STOP", "Sending STOP" in phone.text("statusText"), phone.text("statusText")
+    )
     phone.wait(1700)
     check("says: STOP not confirmed", "not confirmed" in phone.text("notice"))
     phone.run("robot.stops++; socketNow().news()")
     phone.wait(300)
-    check("says: STOP confirmed", not page.is_visible("#notice") and "Stopped" in phone.text("statusText"))
+    check(
+        "says: STOP confirmed",
+        not page.is_visible("#notice") and "Stopped" in phone.text("statusText"),
+    )
     phone.close("says")
 
 
@@ -581,7 +635,10 @@ def test_keys(browser):
     """The PIN on the keys of the page, without a keyboard that covers STOP."""
     phone = Phone(browser, False)
     phone.away("4826")
-    press = lambda keys: [phone.page.tap(f"#keys button:text-is('{key}')") for key in keys]
+
+    def press(keys):
+        return [phone.page.tap(f"#keys button:text-is('{key}')") for key in keys]
+
     press("1234")
     phone.wait(100)
     check("keys: wrong PIN", phone.locked() and "Wrong" in phone.text("pinError"))
@@ -602,7 +659,10 @@ def test_tiles(browser):
     phone.page.tap("[data-tile='30']")
     phone.open()
     check("tiles: remembered", phone.run("TILE") == 30, phone.run("TILE"))
-    check("tiles: the choice is lit", phone.run("document.querySelector(`[data-tile='30']`).className") == "on")
+    check(
+        "tiles: the choice is lit",
+        phone.run("document.querySelector(`[data-tile='30']`).className") == "on",
+    )
     for wrong in ("0", "-5", "abc", "1e9"):
         phone.run(f"localStorage.tile = '{wrong}'")
         phone.open()
@@ -717,7 +777,9 @@ def test_robot_drawing(browser):
         towards = phone.run(f"-Math.cos({direction} * Math.PI / 180 - mapTurn)")
         seen[round(towards, 2)] = phone.run(white)
     check("drawing: eyes from the front", all(n > 8 for t, n in seen.items() if t > 0.5), seen)
-    check("drawing: no eyes through the back", all(n == 0 for t, n in seen.items() if t < -0.2), seen)
+    check(
+        "drawing: no eyes through the back", all(n == 0 for t, n in seen.items() if t < -0.2), seen
+    )
     phone.close("drawing")
 
 

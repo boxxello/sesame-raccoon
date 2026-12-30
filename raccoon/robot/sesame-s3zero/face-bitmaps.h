@@ -1,3 +1,6 @@
+// From firmware/face-bitmaps.h of https://github.com/dorianborian/sesame-robot (version fe4a1aa), Apache-2.0. Not changed.
+// Original author: Dorian Todd, with the contributors of the project.
+
 #pragma once
 
 #include <Arduino.h>

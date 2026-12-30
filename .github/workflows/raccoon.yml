@@ -1,0 +1,71 @@
+# Checks of the folder raccoon/: style, the programs for the PC and for the robot, the robot program that compiles.
+name: Raccoon checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raccoon-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: raccoon
+
+jobs:
+  style:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv lock --check
+      - run: uv run --only-group dev ruff check --output-format github .
+      - run: uv run --only-group dev ruff format --check .
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked --group dev
+      - run: ./run.sh
+        working-directory: raccoon/robot/tests
+        env:
+          PYTHON: ${{ github.workspace }}/raccoon/.venv/bin/python
+          CHROME: /usr/bin/google-chrome
+      - if: failure()
+        run: tail -n 40 robot/tests/build/*.log
+
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+      - run: arduino-cli compile --profile s3zero robot/sesame-s3zero
+
+  # The one that main asks for: green only if all the others are.
+  all-checks:
+    if: always()
+    needs: [style, tests, firmware]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - run: test "${{ needs.style.result }} ${{ needs.tests.result }} ${{ needs.firmware.result }}" = "success success success"

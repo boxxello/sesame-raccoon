@@ -51,4 +51,4 @@ let STOP free the gripper too, and stop pushing once it holds, or the motor stay
 
 ## Licence
 
-Apache-2.0, like the original project: the chin contains its bottom cover.
+Apache-2.0, like the original [Sesame robot](https://github.com/dorianborian/sesame-robot) by Dorian Todd: the chin contains its bottom cover v121.

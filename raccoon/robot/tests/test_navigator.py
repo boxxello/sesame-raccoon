@@ -22,10 +22,10 @@ os.environ["SESAME_IP"] = "robot.invalid"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "navigation"))
 import cv2
-import numpy as np
 import floor
 import floor_map
 import navigator as N
+import numpy as np
 import page
 import people
 from robot_map import RobotMap
@@ -202,7 +202,7 @@ class RobotsMap(unittest.TestCase):
         self.news(0, 0, 0)
         self.map.update((2, 2), 0, [((3, 2), 0.5)], 0)
         left = [f"q {n} 0 0 0 1" for n in range(1, 24)]
-        self.assertEqual(self.sent, ["q 0 0 40 20 1"] + left)
+        self.assertEqual(self.sent, ["q 0 0 40 20 1", *left])
 
     def test_far_from_where_it_believes(self):
         """Carried by hand it is corrected; something else seen for a moment is not the robot."""
@@ -854,7 +854,7 @@ class Calibration(unittest.TestCase):
                 floor_map.tile_size(wrong)
 
     def test_drawn_floor(self):
-        H, _, n = floor.calibrate([cv2.cvtColor(FLOOR, cv2.COLOR_BGR2GRAY)])
+        _H, _, n = floor.calibrate([cv2.cvtColor(FLOOR, cv2.COLOR_BGR2GRAY)])
         self.assertGreaterEqual(n, 6)
 
 

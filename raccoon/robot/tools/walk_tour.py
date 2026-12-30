@@ -12,11 +12,12 @@ within 0.7 s. Warn first: hands away.
 import os
 import sys
 import time
+
 import cv2
+import link
 import numpy as np
 from PIL import Image
 from scipy import ndimage
-import link
 
 LIVE = os.environ.get("LIVE", os.path.expanduser("~/.cache/sesame-navigation/video/live.jpg"))
 STICKS = {"forward": "g 0 1", "backward": "g 0 -1", "left": "g -1 0", "right": "g 1 0"}
@@ -124,7 +125,7 @@ def walk(robot, message, seconds, p):
                 reason = "somebody is coming near"
         if not reason:
             robot.wait(0.1)
-    if reason == "somebody is coming near" or reason and message[0] == "p":
+    if reason == "somebody is coming near" or (reason and message[0] == "p"):
         robot.stop()  # motors off at once
     elif message[0] == "g":
         robot.send("r")  # back to standing

@@ -1,9 +1,9 @@
 # What this version adds
 
-Sesame is a small four-legged robot with a face. This folder holds our additions to the original
-[Sesame robot](https://github.com/dorianborian/sesame-robot): raccoon faces, a phone page with a joystick, smoother walking,
+Sesame is a small four-legged robot with a face, **created by [Dorian Todd](https://www.doriantodd.com/)** and the
+contributors of the original [Sesame robot](https://github.com/dorianborian/sesame-robot). This folder holds our additions to it: raccoon faces, a phone page with a joystick, smoother walking,
 and pictures that show how to wire it by hand with a Waveshare ESP32-S3-Zero. Everything outside this folder
-is the original project.
+is the original project: if you like the robot, give them the star.
 
 <p align="center">
   <img src="faces/images/raccoon.gif" width="49%" alt="Raccoon face that blinks and looks around">
@@ -77,14 +77,13 @@ with another scheme, load it once more by USB before you try an update over Wi-F
 ### With Arduino CLI
 
 ```
-cd raccoon/robot
-arduino-cli core install esp32:esp32@4.0.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli lib install "Adafruit GFX Library@2.0.1" "Adafruit SSD1306@2.5.18" ESP32Servo@3.0.9 WebSockets@2.7.2 "FluxGarage RoboEyes@1.1.1"
-
-BOARD="esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=4M,PSRAM=enabled,PartitionScheme=min_spiffs"
-arduino-cli compile -b "$BOARD" --output-dir sesame-s3zero/build sesame-s3zero
-arduino-cli upload -b "$BOARD" -p /dev/ttyACM0 --input-dir sesame-s3zero/build sesame-s3zero
+cd raccoon/robot/sesame-s3zero
+arduino-cli compile --profile s3zero --output-dir build
+arduino-cli upload --profile s3zero -p /dev/ttyACM0 --input-dir build
 ```
+
+The first time it downloads the exact core and libraries, written in [`sketch.yaml`](robot/sesame-s3zero/sketch.yaml), without
+touching the ones you already have.
 
 `/dev/ttyACM0` is the usual port on Linux; `arduino-cli board list` shows yours. *Permission denied*? Run
 `sudo usermod -aG dialout $USER` once, then log out and in again.
@@ -228,6 +227,22 @@ halfway, how long the battery lasts, our taller cover v4. We do not know that ou
 
 If you try it, keep the switch within reach the first time.
 
+## If you change something
+
+```
+cd raccoon
+uv run --group dev ruff check .            # style
+uv run --group dev ruff format .
+cd robot/tests && uv run --group dev ./run.sh   # all the checks, without a robot
+```
+
+Work on a branch and open a pull request: GitHub runs the same checks and compiles the robot program. Every pull request
+becomes **one commit** on `main`, with its title as the text.
+
+**A new release:** change `version` in [`pyproject.toml`](pyproject.toml) with a pull request, then put the tag on `main`
+(`git tag v0.1.0 && git push origin v0.1.0`). GitHub compiles the program and prepares a draft of the release, to read and
+publish by hand.
+
 ## Licences
 
 Unofficial version, not made or checked by the Sesame project.
@@ -242,7 +257,7 @@ Unofficial version, not made or checked by the Sesame project.
 In practice: you can use the robot as you like. If you give somebody the compiled program, or a robot with the program inside,
 you must also give them its source code under the GPL. Sharing the source files, as here, follows the table.
 
-- From the original project, Apache-2.0: `sesame-s3zero.ino`, `movement-sequences.h`, `captive-portal.h` and
+- From the [original project](https://github.com/dorianborian/sesame-robot) by Dorian Todd and its contributors, Apache-2.0 (list in [NOTICE](NOTICE)): `sesame-s3zero.ino`, `movement-sequences.h`, `captive-portal.h` and
   `test-board.ino`, all changed by us, with a note at the top; `face-bitmaps.h`, not changed; and the cover that ours starts
   from. Version used: `fe4a1aa`.
 - [FluxGarage RoboEyes](https://github.com/FluxGarage/RoboEyes) by Dennis Hoelscher, GPL-3.0-or-later, draws the eye moods.

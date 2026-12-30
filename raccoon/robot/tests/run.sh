@@ -2,7 +2,8 @@
 # All the checks that need no robot, about a minute: the robot program, the phone page, the PC programs.
 # Nothing is sent to a real robot. The parts run together and the results come at the end; the complete output of each
 # part is in build/NAME.log.
-# Needs g++, Google Chrome and a Python with ../requirements.txt and playwright. Another Python or Chrome: PYTHON=path CHROME=path ./run.sh
+# Needs g++ and Google Chrome. The Python packages arrive by themselves with:  uv run --group dev ./run.sh
+# Another Python or Chrome: PYTHON=path CHROME=path ./run.sh
 cd "$(dirname "$0")"
 PYTHON=${PYTHON:-python3}
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1

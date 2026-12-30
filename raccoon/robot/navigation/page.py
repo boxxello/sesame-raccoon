@@ -11,10 +11,12 @@ import signal
 import sys
 import threading
 import time
-import cv2
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
-from navigator import *
+
+import cv2
+from floor_map import SQUARE_CM, Halt
+from navigator import WHICH, Navigator, stop_by_http
 
 PORT = 8793
 state = dict(err="starting...")  # shown while there is no navigator
@@ -214,7 +216,11 @@ class Handler(BaseHTTPRequestHandler):
                     msg = nav.msg if nav.sure else WHICH
                 details = ""
                 if nav.body:
-                    where = "-" if pos is None else f"{pos[0] * SQUARE_CM:.0f} ; {pos[1] * SQUARE_CM:.0f} cm"
+                    where = (
+                        "-"
+                        if pos is None
+                        else f"{pos[0] * SQUARE_CM:.0f} ; {pos[1] * SQUARE_CM:.0f} cm"
+                    )
                     details = (
                         f"gyroscope {nav.heading:.0f} degrees, tilt {nav.body['tilt']:.0f}, "
                         f"position {where}"
@@ -246,7 +252,9 @@ class Handler(BaseHTTPRequestHandler):
                 p = floor_point(query)
                 if p is None:
                     return self.reply(400, b"click on the floor")
-                trip = lambda order: go_to(p, order)
+
+                def trip(order):
+                    return go_to(p, order)
             else:
                 trip = go_to_person
             if not start(trip, query):
@@ -263,7 +271,7 @@ def main():
         signal.signal(name, lambda *a: sys.exit())
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=watch, daemon=True).start()
-    print("http://127.0.0.1:%d" % PORT, flush=True)
+    print(f"http://127.0.0.1:{PORT}", flush=True)
     try:
         server.serve_forever()
     finally:

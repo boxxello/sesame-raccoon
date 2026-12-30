@@ -6,6 +6,7 @@ Address in SESAME_IP, otherwise sesame-robot.local. Warn first: hands away.
 
 import sys
 import time
+
 import link
 
 command = sys.argv[1] if len(sys.argv) > 1 else "status"

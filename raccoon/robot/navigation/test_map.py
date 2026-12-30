@@ -3,10 +3,12 @@
 The picture is ~/.cache/sesame-navigation/objects.jpg
 """
 
-import cv2
+import os
 import time
+
+import cv2
 import numpy as np
-from floor_map import *
+from floor_map import FloorMap
 
 t = time.time()
 floor = FloorMap()

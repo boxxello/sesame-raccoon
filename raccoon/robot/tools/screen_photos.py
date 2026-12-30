@@ -7,8 +7,9 @@ nothing). The motors stay still with the faces.
 
 import sys
 import urllib.request
-import numpy as np
+
 import link
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 FONT = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 18)

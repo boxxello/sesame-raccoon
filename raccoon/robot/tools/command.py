@@ -11,6 +11,7 @@ import select
 import sys
 import termios
 import time
+
 import usb
 
 fd = usb.open_port()

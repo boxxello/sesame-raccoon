@@ -6,13 +6,15 @@ The PC's webcam looks at the floor, the PC works out the way and the robot only 
 
 - The robot on the same Wi-Fi as the PC. The address is `sesame-robot.local`, or the one in the `SESAME_IP` environment variable.
 - A Linux PC with a webcam on `/dev/video0`, `ffmpeg`, `v4l2-ctl` and `systemd` (for `webcam.sh`).
-- Python 3 and the packages in `../requirements.txt`. Once, from this folder:
+- Python 3.10 or newer, and the packages listed in [`pyproject.toml`](../../pyproject.toml).
+  - With [uv](https://docs.astral.sh/uv/) there is nothing to install: write `uv run` in place of `python3`, for example `uv run page.py`.
+  - Without uv, once, from this folder:
 
-  ```bash
-  python3 -m venv ~/sesame-venv
-  ~/sesame-venv/bin/pip install -r ../requirements.txt
-  source ~/sesame-venv/bin/activate      # again in every new terminal
-  ```
+    ```bash
+    python3 -m venv ~/sesame-venv
+    source ~/sesame-venv/bin/activate      # again in every new terminal
+    pip install ../..
+    ```
 
 - **The size of your tiles.** Without it the programs take 40 cm, as on our floor, and with other tiles all the distances are wrong: the robot would pass too close to things. Measure from one joint to the next, in cm, and write it in every new terminal before starting a program:
 

@@ -6,15 +6,16 @@ Usage: wifi_waves_live.py [seconds] [file.npz]
 It closes by itself and saves everything, to look at it again later. The motors are not involved.
 """
 
+import io
 import os
 import subprocess
 import sys
 import time
-import io
-import numpy as np
 from collections import deque
-from PIL import Image, ImageDraw, ImageFont
+
+import numpy as np
 import wifi_waves
+from PIL import Image, ImageDraw, ImageFont
 
 DURATION = float(sys.argv[1]) if len(sys.argv) > 1 else 180
 OUT = sys.argv[2] if len(sys.argv) > 2 else "/tmp/waves.npz"
@@ -55,8 +56,21 @@ last_image = None
 image = None
 drawing = deque(maxlen=HISTORY * 4)
 viewer = subprocess.Popen(
-    ["ffplay", "-loglevel", "quiet", "-fflags", "nobuffer", "-f", "mjpeg", "-framerate", "4"]
-    + ["-window_title", "Wi-Fi waves from the robot", "-i", "-"],
+    [
+        "ffplay",
+        "-loglevel",
+        "quiet",
+        "-fflags",
+        "nobuffer",
+        "-f",
+        "mjpeg",
+        "-framerate",
+        "4",
+        "-window_title",
+        "Wi-Fi waves from the robot",
+        "-i",
+        "-",
+    ],
     stdin=subprocess.PIPE,
     env={"DISPLAY": ":0", **os.environ},
 )
@@ -157,7 +171,7 @@ try:
         d.text(
             (770, 238),
             (
-                f"drawing of the waves, last {HISTORY//60} minutes"
+                f"drawing of the waves, last {HISTORY // 60} minutes"
                 if HISTORY > 60
                 else "drawing of the waves, last minute"
             ),
@@ -204,7 +218,7 @@ try:
         chart(image_scores, 680, 860, 20, "#ffd54f", "webcam: how much the image changes")
         d.text(
             (20, 868),
-            f"{HISTORY//60} minutes ago" if HISTORY > 60 else "one minute ago",
+            f"{HISTORY // 60} minutes ago" if HISTORY > 60 else "one minute ago",
             font=small,
             fill="#667",
         )

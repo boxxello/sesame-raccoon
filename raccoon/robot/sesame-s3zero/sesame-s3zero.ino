@@ -1,4 +1,5 @@
 // Based on firmware/sesame-firmware-main.ino of https://github.com/dorianborian/sesame-robot (version fe4a1aa).
+// Original author: Dorian Todd, with the contributors of the project.
 // Licence: Apache-2.0. The compiled program contains the RoboEyes library, so as a whole it is GPL-3.0-or-later.
 // Changed in 2026 by boxxello: pins of the ESP32-S3-Zero, phone page with a joystick, smooth walk, balance sensor,
 // raccoon faces, STOP that switches the motors off, saved home Wi-Fi, PIN, update without a cable.

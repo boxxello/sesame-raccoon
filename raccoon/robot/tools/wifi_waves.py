@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+
 import numpy as np
 
 IP = os.environ.get("SESAME_IP", "sesame-robot.local")

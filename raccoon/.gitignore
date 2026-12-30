@@ -6,3 +6,6 @@ __pycache__/
 *.gcode
 cover/**/*.log
 cover/v4/*.brep
+.venv/
+*.egg-info/
+.ruff_cache/
