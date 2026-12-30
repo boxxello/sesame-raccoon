@@ -27,14 +27,14 @@ is the original project: if you like the robot, give them the star.
 
 | | Before | Now |
 |---|---|---|
-| **Sideways**, always looking ahead | it could not | 10 cm a second walking, 14 running |
+| **Sideways**, always looking ahead | it could not | 10 cm a second walking, 14 to 19 running |
 | Run, ahead and back (four times each, in turn) | 19.9 and 17.8 cm a second | 21.6 and 19.7 |
-| **Spin** | 5.3 seconds | 3.7 |
+| **Spin** | 5.3 seconds | 3.3 |
 
 - **Sideways:** touch the button with two arrows next to the stick. Left and right on the stick now walk to the side instead of
   turning; ahead and back stay the same. **Crab**, among the moves, runs to both sides by itself. The two diagonal pairs of
   legs push opposite ways: what goes ahead and back cancels out. Our robot turned 22 to 33 degrees every time, because the
-  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns less than 4.
+  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns about 5 at most.
 - **The moves of the original project glide** to their poses: before, the legs snapped there.
 - **Longer thighs:** if you mount thighs 15 mm longer, choose **Settings > Thighs > Long**. Never tried on a real robot.
 
