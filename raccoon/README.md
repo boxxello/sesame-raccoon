@@ -34,7 +34,7 @@ is the original project: if you like the robot, give them the star.
 - **Sideways:** touch the button with two arrows next to the stick. Left and right on the stick now walk to the side instead of
   turning; ahead and back stay the same. **Crab**, among the moves, runs to both sides by itself. The two diagonal pairs of
   legs push opposite ways: what goes ahead and back cancels out. Our robot turned 22 to 33 degrees every time, because the
-  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns about 5 at most.
+  front goes faster than the rear: now it learns by how much, with the balance sensor, and turns 7 at most, the first time after power-on, then less than 5.
 - **The moves of the original project glide** to their poses: before, the legs snapped there.
 - **Longer thighs:** if you mount thighs 15 mm longer, choose **Settings > Thighs > Long**. Never tried on a real robot.
 
