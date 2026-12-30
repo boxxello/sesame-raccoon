@@ -8,6 +8,7 @@ A person alternates the phases: walk, stand still, walk, stand still... The moto
 
 import sys
 import time
+
 import numpy as np
 import wifi_waves
 

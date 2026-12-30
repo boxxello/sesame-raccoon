@@ -1,0 +1,60 @@
+# Python for everything in this folder, except faces/, which is a library of its own.
+#
+#   with uv:   uv run page.py         (from the folder of the program: nothing to install first)
+#   with pip:  pip install .          (from this folder, in a virtual environment)
+#
+# There is no package to build: these are programs to run from their folders. This file only says what they need.
+[project]
+name = "sesame-raccoon"
+version = "0.1.0"
+description = "PC programs for the Sesame robot by Dorian Todd: webcam guide, tools, checks and build pictures"
+authors = [{ name = "boxxello" }]
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = [
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  "pillow>=10.1",
+  "scipy>=1.11.4",
+  "websocket-client>=1.7",
+]
+
+[project.urls]
+Repository = "https://github.com/boxxello/sesame-raccoon"
+"Original project" = "https://github.com/dorianborian/sesame-robot"
+
+[dependency-groups]
+# For robot/tests/run.sh, which also needs g++ and Google Chrome. uv installs them by itself.
+dev = ["playwright>=1.45", "ruff>=0.17"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = []
+
+[tool.uv]
+package = false  # programs to run, nothing to install
+default-groups = []  # who only uses the programs does not need those of the checks
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["faces"]  # it has its own rules
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+  "E501",    # long lines are only texts: the formatter takes care of the code
+  "B905",    # zip() of lists that always have the same length
+  "RUF005",  # it takes the sum of two numpy vectors for the union of two lists, and breaks it
+  "SIM117",  # nested with: here each one has its own comment or line
+  "SIM105",  # try/except/pass says it as clearly as contextlib.suppress
+  "RUF001",  # the minus sign and the apostrophes of the texts are the right ones
+]
+
+[tool.ruff.lint.per-file-ignores]
+"build-pictures/**" = ["B007", "E741", "RUF012"]  # drawings: tables of coordinates
+"robot/tests/**" = ["B023", "E402"]  # the environment is set before the imports; helpers used in the same turn
+"robot/tools/wifi_waves_live.py" = ["B023"]  # drawn in the same turn

@@ -1,9 +1,9 @@
 """Prints where the robot is in a recorded clip (webcam.sh clip): from_video.py CLIP.mp4"""
 
-import cv2
 import sys
+
+import cv2
 import floor_map
-from floor_map import *
 
 clip = cv2.VideoCapture(sys.argv[1])
 frames = []

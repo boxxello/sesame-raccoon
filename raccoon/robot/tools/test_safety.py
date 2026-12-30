@@ -6,6 +6,7 @@ Then STOP halfway through "race". Ends with an error if the robot does not do it
 
 import sys
 import time
+
 import link
 
 

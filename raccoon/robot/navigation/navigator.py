@@ -13,16 +13,17 @@ pressed it, the robot ignores the sticks of that trip.
 import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-import cv2
-import numpy as np
-import time
-import threading
-import json
 import heapq
+import json
+import threading
+import time
 import urllib.request
-import websocket
+
+import cv2
 import floor_map
-from floor_map import FloorMap, grab, Halt, PX, RADIUS, SQUARE_CM
+import numpy as np
+import websocket
+from floor_map import PX, RADIUS, SQUARE_CM, FloorMap, Halt, grab
 from robot_map import RobotMap
 
 IP = os.environ.get("SESAME_IP", "sesame-robot.local")
@@ -179,7 +180,8 @@ class Navigator:
                 if time.monotonic() > self.expires:
                     self.release()
                 else:
-                    self.send("g %.2f %.2f %d" % (*self.stick, self.stops))
+                    x, y = self.stick
+                    self.send(f"g {x:.2f} {y:.2f} {self.stops}")
             if not self.online:
                 return
             try:
@@ -475,7 +477,7 @@ class Navigator:
             return False
         side, end = self.edges()
         w, h = self.box[2:]
-        return not (side and end or side and w < 0.9 * h or end and h < 0.9 * w)
+        return not ((side and end) or (side and w < 0.9 * h) or (end and h < 0.9 * w))
 
     # ---- route
 
@@ -662,7 +664,7 @@ class Navigator:
         if not self.body["motors_on"]:
             with self.lock:
                 self.check(edge=True)
-                self.send("p up %d" % self.stops)  # after another STOP the robot ignores it
+                self.send(f"p up {self.stops}")  # after another STOP the robot ignores it
             t = time.monotonic()
             while time.monotonic() - t < 1.8:
                 self.look()
@@ -785,7 +787,7 @@ class Navigator:
         people = find_people(cv2.convertScaleAbs(grab(), alpha=1.5), 0.35)
         if not people:
             return None, "I recognise nobody: click on the floor where the robot must go"
-        _, x1, y1, x2, y2 = people[0]
+        _, x1, _y1, x2, y2 = people[0]
         return self.map.to_floor(((x1 + x2) / 2, min(y2, self.map.h - 1))), "person recognised"
 
     def go(self, goal, trip=None, arrive=0.15, limit=60, reach=0.0):

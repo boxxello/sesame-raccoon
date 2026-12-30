@@ -26,10 +26,10 @@ os.environ["SESAME_IP"] = "robot.invalid"
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(HERE, "..", "tools")
 sys.path.insert(0, TOOLS)
-import numpy as np
-import websocket
 import link
+import numpy as np
 import walk_tour
+import websocket
 import wifi_waves
 
 SECRETS = {"SESAME_WIFI_PROFILE": "Home", "SESAME_OTA_PASSWORD": 'ota"pass\\word1'}

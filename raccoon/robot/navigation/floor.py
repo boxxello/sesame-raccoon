@@ -6,9 +6,10 @@ The unit is 1 tile. Usage: calibrate(list of grey images) -> H (image -> tiles)
 import os
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+import itertools
+
 import cv2
 import numpy as np
-import itertools
 
 
 def find_joints(grey):

@@ -1,8 +1,9 @@
 """Finds the tiles with the webcam and draws the grid: ~/.cache/sesame-navigation/grid.jpg"""
 
 import os
-import cv2
 import time
+
+import cv2
 import numpy as np
 from floor import calibrate
 from floor_map import grab

@@ -4,6 +4,7 @@
 import json
 import sys
 import time
+
 import link
 
 KEYS = ("mhz", "low_power", "motors_on")

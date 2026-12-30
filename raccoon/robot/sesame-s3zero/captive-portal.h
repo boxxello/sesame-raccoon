@@ -1,4 +1,5 @@
 // From firmware/captive-portal.h of https://github.com/dorianborian/sesame-robot (version fe4a1aa), Apache-2.0.
+// Original author: Dorian Todd, with the contributors of the project.
 // Changed in 2026 by boxxello: paw joystick removed (our phone page is in drive.h), the arrows are a joystick like the
 // one of our page (a released arrow leaves the robot standing, no walk without a finger on an arrow), STOP on both ways
 // and in every panel, each slider sends one request at a time, the page shows why the robot refuses, limits of two

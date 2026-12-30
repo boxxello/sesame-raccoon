@@ -10,10 +10,11 @@ import os
 import sys
 import threading
 from types import SimpleNamespace
+
 import cv2
-import numpy as np
 import floor_map
 import navigator as N
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.dirname(N.MEMORY)
@@ -94,7 +95,7 @@ class SimulatedRobot:
             self.a += self.x * 65 * dt + self.rng.normal(0, 1.5) * dt**0.5
             ahead = np.array([np.cos(np.radians(self.a)), np.sin(np.radians(self.a))])
             self.p = self.p + ahead * 0.2 * self.y * (1 - 0.4 * abs(self.x)) * dt
-        self.history = self.history[-40:] + [(t, self.p.copy(), self.a)]
+        self.history = [*self.history[-40:], (t, self.p.copy(), self.a)]
 
 
 class Simulation:
@@ -232,7 +233,7 @@ def main():
     print(
         f"seed {seed}: from {start.round(1)} px {nav.map.to_image(start).round()} "
         f"facing {round(facing)} to {goal.round(1)} -> "
-        f'{"OK" if ok and distance < 0.15 else "NO"} {nav.msg}; true error {distance:.2f}; '
+        f"{'OK' if ok and distance < 0.15 else 'NO'} {nav.msg}; true error {distance:.2f}; "
         f"facing wrong by {None if nav.offset is None else round(N.wrap(nav.facing() - robot.a))}; "
         f"{sim.t - t:.0f} s",
         flush=True,

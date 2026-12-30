@@ -16,6 +16,7 @@ import signal
 import sys
 import termios
 import time
+
 import usb
 
 NAMES = ["R1", "R2", "L1", "L2", "R4", "R3", "L3", "L4"]

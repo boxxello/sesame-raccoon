@@ -3,7 +3,9 @@
 Coordinates are plain pixels on a page 1800 px wide. Everything is drawn at 2x and scaled down, so lines are smooth.
 save() stops with an error when a text leaves the page, is smaller than 22 px or sits on another text.
 """
+
 import os
+
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,11 +13,18 @@ W, K, MIN_TEXT = 1800, 2, 22
 
 # wires
 V5, GND, SIG, SCL, SDA = "#d02020", "#151515", "#e07a10", "#e3b505", "#2f74e0"
-V3 = "#8a3fb0"        # 3.3 V has its own colour, so nobody mixes it up with +5 V
+V3 = "#8a3fb0"  # 3.3 V has its own colour, so nobody mixes it up with +5 V
 # everything else
 INK, GREY, LINE, PALE = "#1a1a1a", "#5c5c5c", "#b9b9b9", "#f4f4f4"
 OK, BAD, PANEL_BAD, PANEL_OK, PANEL_NOTE = "#1b7a35", "#b81414", "#fdecec", "#eaf6ec", "#fff6dc"
-CHIP, PCB, COPPER, SOLDER, BRASS, DARK = "#2356a5", "#dcebd2", "#b9843a", "#aeb4ba", "#d9b13b", "#23324d"
+CHIP, PCB, COPPER, SOLDER, BRASS, DARK = (
+    "#2356a5",
+    "#dcebd2",
+    "#b9843a",
+    "#aeb4ba",
+    "#d9b13b",
+    "#23324d",
+)
 
 _DIR = "/usr/share/fonts/truetype/dejavu/"
 _cache = {}
@@ -40,23 +49,52 @@ class Plate:
             self.text(40, 88, subtitle, 27, color=GREY)
 
     # ---- basics
-    def text(self, x, y, s, size=26, color=INK, bold=False, anchor="la", narrow=False, gap=8, halo=None):
+    def text(
+        self, x, y, s, size=26, color=INK, bold=False, anchor="la", narrow=False, gap=8, halo=None
+    ):
         """anchor: PIL anchor of the whole block, first letter l/m/r, second a (top) / m (middle) / d (bottom)."""
         assert size >= MIN_TEXT, (s, size)
         f = font(size, bold, narrow)
-        kw = dict(font=f, spacing=gap * K, align={"l": "left", "m": "center", "r": "right"}[anchor[0]])
+        kw = dict(
+            font=f, spacing=gap * K, align={"l": "left", "m": "center", "r": "right"}[anchor[0]]
+        )
         if "\n" not in s and anchor[1] == "a":
             anchor = anchor[0] + "a"
         xy = (x * K, y * K)
         b = self.d.multiline_textbbox(xy, s, anchor=anchor, **kw)
         self.texts.append((tuple(v / K for v in b), s))
-        self.d.multiline_text(xy, s, fill=color, anchor=anchor, stroke_width=4 * K if halo else 0, stroke_fill=halo, **kw)
+        self.d.multiline_text(
+            xy,
+            s,
+            fill=color,
+            anchor=anchor,
+            stroke_width=4 * K if halo else 0,
+            stroke_fill=halo,
+            **kw,
+        )
         return tuple(v / K for v in b)
 
     def rect(self, x0, y0, x1, y1, fill=None, edge=None, lw=3, r=12):
-        self.d.rounded_rectangle([x0 * K, y0 * K, x1 * K, y1 * K], r * K, fill=fill, outline=edge, width=int(lw * K))
+        self.d.rounded_rectangle(
+            [x0 * K, y0 * K, x1 * K, y1 * K], r * K, fill=fill, outline=edge, width=int(lw * K)
+        )
 
-    def box(self, x0, y0, x1, y1, s, fill=PALE, color=INK, size=26, edge=INK, bold=True, r=12, lw=3, narrow=False):
+    def box(
+        self,
+        x0,
+        y0,
+        x1,
+        y1,
+        s,
+        fill=PALE,
+        color=INK,
+        size=26,
+        edge=INK,
+        bold=True,
+        r=12,
+        lw=3,
+        narrow=False,
+    ):
         self.rect(x0, y0, x1, y1, fill, edge, lw, r)
         if s:
             self.text((x0 + x1) / 2, (y0 + y1) / 2, s, size, color, bold, "mm", narrow)
@@ -66,7 +104,7 @@ class Plate:
         f = font(size, True, narrow)
         b = self.d.textbbox((x * K, y * K), s, font=f, anchor=anchor)
         x0, x1 = b[0] / K - pad[0], b[2] / K + pad[0]
-        half = size * .62 + pad[1]
+        half = size * 0.62 + pad[1]
         self.rect(x0, y - half, x1, y + half, color, None, 0, 8)
         self.text(x, y, s, size, ink, True, anchor, narrow)
         return x0, y - half, x1, y + half
@@ -80,32 +118,62 @@ class Plate:
 
     def dashed(self, p, q, color, w=4, dash=16):
         (x0, y0), (x1, y1) = p, q
-        n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5 / dash))
+        n = max(1, int(((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5 / dash))
         for i in range(0, n + 1, 2):
             a, b = i / n, min(1, (i + 1) / n)
-            self.d.line([(x0 + (x1 - x0) * a) * K, (y0 + (y1 - y0) * a) * K, (x0 + (x1 - x0) * b) * K, (y0 + (y1 - y0) * b) * K], fill=color, width=w * K)
+            self.d.line(
+                [
+                    (x0 + (x1 - x0) * a) * K,
+                    (y0 + (y1 - y0) * a) * K,
+                    (x0 + (x1 - x0) * b) * K,
+                    (y0 + (y1 - y0) * b) * K,
+                ],
+                fill=color,
+                width=w * K,
+            )
 
     def dot(self, x, y, r=11, fill=SOLDER, edge="#555", lw=2):
-        self.d.ellipse([(x - r) * K, (y - r) * K, (x + r) * K, (y + r) * K], fill=fill, outline=edge, width=int(lw * K))
+        self.d.ellipse(
+            [(x - r) * K, (y - r) * K, (x + r) * K, (y + r) * K],
+            fill=fill,
+            outline=edge,
+            width=int(lw * K),
+        )
 
     def arrow(self, p, q, color=INK, w=5, head=18):
         (x0, y0), (x1, y1) = p, q
-        n = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** .5
+        n = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
         ux, uy = (x1 - x0) / n, (y1 - y0) / n
         bx, by = x1 - ux * head, y1 - uy * head
         self.d.line([x0 * K, y0 * K, bx * K, by * K], fill=color, width=w * K)
-        self.d.polygon([(x1 * K, y1 * K), ((bx - uy * head * .6) * K, (by + ux * head * .6) * K), ((bx + uy * head * .6) * K, (by - ux * head * .6) * K)], fill=color)
+        self.d.polygon(
+            [
+                (x1 * K, y1 * K),
+                ((bx - uy * head * 0.6) * K, (by + ux * head * 0.6) * K),
+                ((bx + uy * head * 0.6) * K, (by - ux * head * 0.6) * K),
+            ],
+            fill=color,
+        )
 
     def cross(self, x, y, r=16, color=BAD, w=7):
         for s in (1, -1):
-            self.d.line([(x - r) * K, (y - s * r) * K, (x + r) * K, (y + s * r) * K], fill=color, width=w * K)
+            self.d.line(
+                [(x - r) * K, (y - s * r) * K, (x + r) * K, (y + s * r) * K],
+                fill=color,
+                width=w * K,
+            )
 
     def heading(self, x, y, s, size=32, color=INK):
         self.text(x, y, s, size, color, True)
 
     def panel(self, x0, y0, x1, y1, title, lines, kind="note", size=26, step=None):
         """Box with a bold title and one line of text per entry."""
-        fill, edge = dict(note=(PANEL_NOTE, "#b98900"), bad=(PANEL_BAD, BAD), ok=(PANEL_OK, OK), plain=(PALE, "#888"))[kind]
+        fill, edge = dict(
+            note=(PANEL_NOTE, "#b98900"),
+            bad=(PANEL_BAD, BAD),
+            ok=(PANEL_OK, OK),
+            plain=(PALE, "#888"),
+        )[kind]
         self.rect(x0, y0, x1, y1, fill, edge, 3, 14)
         y = y0 + 18
         if title:
@@ -120,10 +188,12 @@ class Plate:
     # ---- parts
     def diode(self, cx, cy, w=130, h=54, stripe="right"):
         """1N5822 lying flat. stripe: side of the light band."""
-        self.d.line([(cx - w * .85) * K, cy * K, (cx + w * .85) * K, cy * K], fill="#9a9a9a", width=8 * K)
+        self.d.line(
+            [(cx - w * 0.85) * K, cy * K, (cx + w * 0.85) * K, cy * K], fill="#9a9a9a", width=8 * K
+        )
         self.rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, "#151515", INK, 2, 8)
         s = 1 if stripe == "right" else -1
-        a, b = sorted((cx + s * w * .22, cx + s * w * .36))
+        a, b = sorted((cx + s * w * 0.22, cx + s * w * 0.36))
         self.d.rectangle([a * K, (cy - h / 2) * K, b * K, (cy + h / 2) * K], fill="#ededed")
 
     LEFT = ["5V", "GND", "3V3", "1", "2", "3", "4", "5", "6"]
@@ -134,7 +204,7 @@ class Plate:
         used = used or {}
         h = pitch * 9 + 40
         self.rect(x, y, x + w, y + h, CHIP, "#0e2c5c", 3, 14)
-        self.box(x + w * .3, y - 26, x + w * .7, y + 32, "USB-C", "#c9c9c9", size=22, r=6, lw=2)
+        self.box(x + w * 0.3, y - 26, x + w * 0.7, y + 32, "USB-C", "#c9c9c9", size=22, r=6, lw=2)
         if note:
             self.text(x + w / 2, y + 50 + pitch * 4, note, 23, "white", True, "mm", True)
         pins = {}
@@ -143,10 +213,29 @@ class Plate:
                 px, py = x + side * w, y + 50 + i * pitch
                 pins[n] = (px, py)
                 self.dot(px, py, 13, used.get(n, "#f2c94c"), "white" if n in used else "#333", 2.5)
-                self.text(px + (22 if side == 0 else -22), py, n, size, "white", True, "lm" if side == 0 else "rm")
+                self.text(
+                    px + (22 if side == 0 else -22),
+                    py,
+                    n,
+                    size,
+                    "white",
+                    True,
+                    "lm" if side == 0 else "rm",
+                )
         return pins
 
-    def perfboard(self, x, y, pitch, side, cols="ABCDEFGHIJKLMNOPQRSTUVWX", rows=range(1, 11), label=22, letters="top", margin=.75):
+    def perfboard(
+        self,
+        x,
+        y,
+        pitch,
+        side,
+        cols="ABCDEFGHIJKLMNOPQRSTUVWX",
+        rows=range(1, 11),
+        label=22,
+        letters="top",
+        margin=0.75,
+    ):
         """Bare board with row 10 at the bottom. side = 'solder' (A on the left) or 'header' (A on the right).
         x, y = centre of the top left hole. Returns hole(name) -> (x, y), for example hole('B8')."""
         assert side in ("solder", "header")
@@ -162,7 +251,7 @@ class Plate:
         for c in order:
             for r in rows:
                 a, b = hole(f"{c}{r}")
-                self.dot(a, b, pitch * .24, "white", COPPER, max(2, pitch * .07))
+                self.dot(a, b, pitch * 0.24, "white", COPPER, max(2, pitch * 0.07))
         ly = y - m - 20 if letters == "top" else y1 + m + 20
         for c in order:
             self.text(hole(f"{c}{rows[0]}")[0], ly, c, label, GREY, True, "mm")
@@ -173,13 +262,29 @@ class Plate:
     # ---- end of page
     def usb_rule(self, y):
         self.rect(40, y, W - 40, y + 84, PANEL_BAD, BAD, 4, 14)
-        self.text(W / 2, y + 42, "Never connect USB while the battery is on, not even with the diode fitted.", 33, BAD, True, "mm")
+        self.text(
+            W / 2,
+            y + 42,
+            "Never connect USB while the battery is on, not even with the diode fitted.",
+            33,
+            BAD,
+            True,
+            "mm",
+        )
 
     def footer(self, y):
-        self.text(40, y, "Unofficial build notes. Based on the open-source Sesame robot: github.com/dorianborian/sesame-robot (Apache-2.0).", 22, GREY)
+        self.text(
+            40,
+            y,
+            "Unofficial build notes. Based on the open-source Sesame robot: github.com/dorianborian/sesame-robot (Apache-2.0).",
+            22,
+            GREY,
+        )
 
     def save(self, name):
-        bad = [s for b, s in self.texts if b[0] < 8 or b[1] < 8 or b[2] > W - 8 or b[3] > self.h - 8]
+        bad = [
+            s for b, s in self.texts if b[0] < 8 or b[1] < 8 or b[2] > W - 8 or b[3] > self.h - 8
+        ]
         assert not bad, ("text off the page", bad)
         for i, (a, s) in enumerate(self.texts):
             for b, t in self.texts[:i]:

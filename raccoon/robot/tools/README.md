@@ -1,6 +1,6 @@
 # PC tools
 
-Small programs to update, drive and check the robot from a PC. They need Python 3 on Linux and the packages in `../requirements.txt`: [`../navigation/README.md`](../navigation/README.md) shows how to install them. `update.py`, `setup_wifi.py`, `command.py`, `turn_motors.py` and `network_moves.py` need no packages.
+Small programs to update, drive and check the robot from a PC. They need Python 3 on Linux and the packages in [`pyproject.toml`](../../pyproject.toml): [`../navigation/README.md`](../navigation/README.md) shows how to install them. `update.py`, `setup_wifi.py`, `command.py`, `turn_motors.py` and `network_moves.py` need no packages.
 
 - Over Wi-Fi they use `sesame-robot.local`, or the address in the `SESAME_IP` environment variable.
 - On USB, "no permission": run `sudo usermod -aG dialout $USER` once, then log out and in again.

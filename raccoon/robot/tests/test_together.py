@@ -18,8 +18,11 @@ import urllib.error
 import urllib.request
 from types import SimpleNamespace
 from unittest import mock
-import test_navigator
+
+import test_navigator  # first: these two say where the programs are
 import test_tools
+
+# isort: split
 import navigator as N
 import numpy as np
 import simulated_robot
@@ -152,7 +155,7 @@ class WalkingRobot:
         self.a += x * 65 * dt + (self.rng.normal(0, 1.5) * dt**0.5 if x or y else 0)
         way = np.array([np.cos(np.radians(self.a)), np.sin(np.radians(self.a))])
         self.p = self.p + way * 0.2 * y * (1 - 0.4 * abs(x)) * dt
-        self.history = self.history[-40:] + [(t, self.p.copy(), self.a)]
+        self.history = [*self.history[-40:], (t, self.p.copy(), self.a)]
         self.pipe.tell(f"heading {self.r0 - self.a}")
 
     def ask(self, path):
@@ -345,7 +348,10 @@ class Tools(RealProgram):
         ):
             with self.subTest(seconds=seconds, tool=tool):
                 start = self.robot.t
-                stop = lambda: self.robot.ask("/cmd?stop=1")
+
+                def stop():
+                    return self.robot.ask("/cmd?stop=1")
+
                 self.robot.after.append((start + seconds, stop))
                 self.robot.after.append(
                     (start + seconds + 0.3, lambda: setattr(self.robot, "writes", 0))
@@ -423,7 +429,8 @@ class PhonePage(unittest.TestCase):
         play = sync_playwright().start()
         self.addCleanup(play.stop)
         chrome = play.chromium.launch(
-            executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--remote-debugging-port=0"]
+            executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"),
+            args=["--remote-debugging-port=0"],
         )
         self.addCleanup(chrome.close)
         self.errors = []

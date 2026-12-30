@@ -3,11 +3,11 @@
 Usage: crop_robot.py PHOTO EMPTY_FLOOR_PHOTO
 """
 
-import cv2
 import sys
-import numpy as np
-from navigator import *
+
+import cv2
 import floor_map
+import numpy as np
 
 image = cv2.imread(sys.argv[1])
 empty = cv2.imread(sys.argv[2])

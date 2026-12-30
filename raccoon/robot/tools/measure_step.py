@@ -5,11 +5,12 @@ Looks at the last SECONDS of video saved by navigation/webcam.sh. It is good onl
 of the webcam: the corners of the tiles below were taken by hand.
 """
 
-import sys
 import glob
 import os
 import subprocess
+import sys
 import time
+
 import numpy as np
 from scipy import ndimage
 
@@ -47,8 +48,19 @@ if __name__ == "__main__":
     times = []
     for f in files:
         raw = subprocess.run(
-            ["ffmpeg", "-nostdin", "-loglevel", "quiet", "-i", f]
-            + ["-vf", "fps=5,scale=320:180,format=gray", "-f", "rawvideo", "-"],
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-loglevel",
+                "quiet",
+                "-i",
+                f,
+                "-vf",
+                "fps=5,scale=320:180,format=gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ],
             capture_output=True,
         ).stdout
         frames = np.frombuffer(raw, np.uint8).reshape(-1, 180, 320).astype(np.float32)

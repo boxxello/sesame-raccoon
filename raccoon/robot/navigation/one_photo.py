@@ -3,9 +3,9 @@
 Usage: one_photo.py PHOTO EMPTY_FLOOR_PHOTO
 """
 
-import cv2
 import sys
-from navigator import *
+
+import cv2
 import floor_map
 
 image = cv2.imread(sys.argv[1])

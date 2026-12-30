@@ -3,9 +3,10 @@
 The model is YOLOv10n in ~/.cache/sesame-navigation/people.onnx: README.md tells where to get it.
 """
 
+import os
+
 import cv2
 import numpy as np
-import os
 
 MODEL = os.path.expanduser("~/.cache/sesame-navigation/people.onnx")
 _net = None

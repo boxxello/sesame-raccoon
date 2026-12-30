@@ -1,6 +1,6 @@
 # Sesame build pictures: ESP32-S3-Zero and a perfboard
 
-These are unofficial helper pictures for building the open-source [Sesame robot](https://github.com/dorianborian/sesame-robot)
+These are unofficial helper pictures for building the open-source [Sesame robot](https://github.com/dorianborian/sesame-robot) by Dorian Todd
 with a Waveshare ESP32-S3-Zero and a hand-soldered perfboard, instead of the official board. They are made for beginners.
 They do not replace the [official build guide](../../docs/build-guide/README.md): use them next to it.
 

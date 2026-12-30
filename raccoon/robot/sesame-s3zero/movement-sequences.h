@@ -1,4 +1,5 @@
 // From firmware/movement-sequences.h of https://github.com/dorianborian/sesame-robot (version fe4a1aa), Apache-2.0.
+// Original author: Dorian Todd, with the contributors of the project.
 // Changed in 2026 by boxxello: our own dance (dance.h) in place of the original one, and moves that stop at once.
 
 #pragma once

@@ -1,0 +1,19 @@
+Sesame Raccoon
+
+A modified version of the Sesame robot.
+
+The original Sesame robot was created by Dorian Todd (https://www.doriantodd.com/) and is developed with its
+contributors: https://github.com/dorianborian/sesame-robot, Apache License 2.0. Everything outside the folder
+raccoon/ is their work. The version this one starts from is fe4a1aa.
+
+These files in raccoon/ come from the original project and were changed in 2026 by boxxello:
+  robot/sesame-s3zero/sesame-s3zero.ino      from firmware/sesame-firmware-main.ino
+  robot/sesame-s3zero/movement-sequences.h   from firmware/movement-sequences.h
+  robot/sesame-s3zero/captive-portal.h       from firmware/captive-portal.h
+  robot/test-sketches/test-board/            from firmware/debugging-firmware/sesame-motor-tester.ino
+  gripper/print/chin_with_gripper.stl        contains the bottom cover v121
+Not changed:
+  robot/sesame-s3zero/face-bitmaps.h         from firmware/face-bitmaps.h
+
+This is an unofficial version: the original authors did not make it or check it.
+Other parts and their licences: README.md, "Licences".
