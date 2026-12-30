@@ -2208,14 +2208,17 @@ void ownLife() {
 }
 
 // ---- The distance sensor in the nose (front.h)
-void wallAhead() {
+void wallAhead(bool l1x) {
   static float pose[8];
   static bool moved;
   auto wall = [](int from) { world.front = from; };
-  auto boot = [](int from) {  // power-on with the sensor in its place
+  auto boot = [=](int from) {  // power-on with the sensor in its place
     world.front = from;
+    world.frontIsL1X = l1x;
     frontBegin();
+    check(frontModel == (l1x ? MODEL_L1X : MODEL_L0X), "it does not know which sensor it is");
   };
+  auto trial = [=](const std::string &name, auto what) { ::trial((l1x ? "L1X, " : "L0X, ") + name, what); };
   auto still = [](unsigned long from, unsigned long to) {
     moved = false;
     then(from, [] { for (int i = 0; i < 8; i++) pose[i] = readAngle(i); });
@@ -2289,6 +2292,37 @@ void wallAhead() {
     eachMs(4060, 9000, 10, [] { check(!attached(), "motors on after the STOP"); });
     run(9100);
   });
+  if (!l1x) return;
+  // The L1X says apart whether its number can be trusted.
+  for (int nothing : {2, 4, 7})
+    trial("nothing in sight, status " + std::to_string(nothing), [&] {
+      boot(2000);
+      hold(1000, 6000, "0 1");
+      then(3000, [=] { world.frontStatus = nothing, world.front = 120; });
+      still(3100, 5900);
+      then(5950, [] { check(moved && frontMm == FRONT_NOTHING, "it stops for a number that means nothing"); });
+      run(8000);
+    });
+  for (int near : {1, 3, 6, 13})
+    trial("something near, status " + std::to_string(near), [&] {
+      boot(2000);
+      hold(1000, 6000, "0 1");
+      then(3000, [=] { world.frontStatus = near, world.front = 90; });
+      still(3300, 5900);
+      then(5950, [] { check(!moved && frontClose, "it goes on against it: " + std::to_string(frontMm)); });
+      run(8000);
+    });
+}
+
+void noSensorAhead() {
+  for (bool l1x : {false, true})
+    trial(l1x ? "no distance sensor, L1X" : "no distance sensor, L0X", [=] {
+      world.front = 0, world.frontIsL1X = l1x;
+      frontBegin();
+      hold(1000, 5000, "0 1");
+      then(4000, [] { check(!frontModel && frontMm == -1 && frontState() == -1 && currentCommand == "drive", "it finds one"); });
+      run(7000);
+    });
 }
 
 // ---- The camera that turns (pan.h)
@@ -2542,7 +2576,9 @@ int main(int n, char **v) {
                {"the tail gets it up", tailGetsItUp},
                {"sliders, cable, power", smallThings},
                {"a life of its own", ownLife},
-               {"a wall ahead", wallAhead},
+               {"a wall ahead, L0X", [] { wallAhead(false); }},
+               {"a wall ahead, L1X", [] { wallAhead(true); }},
+               {"no distance sensor", noSensorAhead},
                {"the camera turns", cameraTurns}};
 
   for (auto &p : parts) {

@@ -1010,13 +1010,13 @@ void startDrive() {
   server.on("/screen",
             []() { server.send_P(200, "application/octet-stream", (const char *)display.getBuffer(), 1024); });
   server.on("/body", []() {
-    char b[360];
+    char b[400];
     snprintf(b, sizeof b,
              "{\"sensor\":%s,\"heading\":%.1f,\"compass\":%.3f,\"deg_per_s\":%.1f,\"tilt\":%.1f,\"shake\":%.2f,"
-             "\"volt\":%.2f,\"wh_used\":%.2f,\"low_power\":%s,\"mhz\":%d,\"motors_on\":%s,\"pan\":%.0f,\"pan_on\":%s,\"front\":%d,\"stops\":%u}",
+             "\"volt\":%.2f,\"wh_used\":%.2f,\"low_power\":%s,\"mhz\":%d,\"motors_on\":%s,\"pan\":%.0f,\"pan_on\":%s,\"front\":%d,\"front_sensor\":\"%s\",\"stops\":%u}",
              bodyOk ? "true" : "false", heading, compassScale, turnRate, tilt, shake, volts, whUsed,
              lowPower ? "true" : "false", (int)getCpuFrequencyMhz(), motorsOn() ? "true" : "false",
-             panAngle, panOn ? "true" : "false", frontMm, stops);
+             panAngle, panOn ? "true" : "false", frontMm, frontName(), stops);
     server.send(200, "application/json", b);
   });
   server.on("/map.js", []() {

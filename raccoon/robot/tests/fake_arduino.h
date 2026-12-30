@@ -46,6 +46,8 @@ struct World {
   std::function<void(float &nose, float &side)> lean;
   bool mountedAcross = false;
   int front = 0;       // mm to what is ahead, for the distance sensor; 0 = there is no such sensor, -1 = it has gone silent
+  bool frontIsL1X = false;  // which of the two models is on the wires
+  int frontStatus = 0;      // what the L1X says of its reading: 0 = good, 4 = nothing in sight
   bool sensor = true;  // the MPU-6050 answers
   bool busStuck = false;  // a wire of the sensor or of the screen touches another one: every transfer waits its time out
   bool asleep = false, wakes = true;  // it answers only zeros; writing to it wakes it up
@@ -454,14 +456,14 @@ struct FakeWire {
 
 inline FakeWire Wire;
 
-// The distance sensor: a reading every 33 ms of world.front.
+// The distance sensor, one of two models: a reading every 33 ms of world.front.
 struct VL53L0X {
   enum { SYSTEM_INTERRUPT_CLEAR = 0x0B, RESULT_INTERRUPT_STATUS = 0x13, RESULT_RANGE_STATUS = 0x14 };
   uint8_t last_status = 0;
   unsigned long taken = 0;
   void setBus(FakeWire *) {}
   void setTimeout(uint16_t) {}
-  bool init() { return world.front > 0; }
+  bool init() { return world.front > 0 && !world.frontIsL1X; }
   void startContinuous(uint32_t) {}
   uint8_t readReg(uint8_t) {
     last_status = world.busStuck ? 5 : 0;
@@ -469,6 +471,42 @@ struct VL53L0X {
   }
   uint16_t readReg16Bit(uint8_t) { return world.front; }
   void writeReg(uint8_t, uint8_t) { taken = world.ms; }
+};
+
+struct VL53L1X {
+  enum DistanceMode { Short, Medium, Long, Unknown };
+  enum RangeStatus : uint8_t {
+    RangeValid = 0,
+    SigmaFail = 1,
+    SignalFail = 2,
+    RangeValidMinRangeClipped = 3,
+    OutOfBoundsFail = 4,
+    RangeValidNoWrapCheckFail = 6,
+    MinRangeFail = 13
+  };
+  struct {
+    uint16_t range_mm;
+    RangeStatus range_status;
+  } ranging_data = {0, RangeValid};
+  uint8_t last_status = 0;
+  unsigned long taken = 0;
+  bool running = false;
+  void setBus(FakeWire *) {}
+  void setTimeout(uint16_t) {}
+  bool init() { return world.front > 0 && world.frontIsL1X; }
+  bool setDistanceMode(DistanceMode mode) { return mode == Short; }
+  bool setMeasurementTimingBudget(uint32_t us) { return us >= 20000; }
+  void startContinuous(uint32_t) { running = true; }
+  bool dataReady() {
+    last_status = world.busStuck ? 5 : 0;
+    return running && world.front > 0 && world.ms - taken >= 33;
+  }
+  uint16_t read(bool blocking) {
+    if (blocking) delay(33);
+    taken = world.ms;
+    ranging_data = {(uint16_t)world.front, (RangeStatus)world.frontStatus};
+    return world.front;
+  }
 };
 
 // ---- Screen and eyes

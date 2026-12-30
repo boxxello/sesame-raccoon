@@ -12,6 +12,7 @@
 #include <Preferences.h>
 #include <Wire.h>
 #include <VL53L0X.h>
+#include <VL53L1X.h>
 #include <ESP32Servo.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
