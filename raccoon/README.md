@@ -19,6 +19,7 @@ is the original project.
 | [`robot/navigation/`](robot/navigation/) | PC program that guides the robot to a point, using a webcam |
 | [`robot/tests/`](robot/tests/) | Checks that run on a PC, without the robot: [`run.sh`](robot/tests/run.sh) starts all of them |
 | [`faces/`](faces/) | Raccoon, boxing raccoon and 9 eye moods for the 128x64 display |
+| [`gripper/`](gripper/) | **Draft, never printed:** two fingers under the nose, moved by one MG90S |
 
 ## Safety first
 
@@ -233,7 +234,7 @@ Unofficial version, not made or checked by the Sesame project.
 
 | Part | Licence |
 |---|---|
-| Robot program, test sketches, PC programs and build pictures | Apache-2.0, like the original project: [LICENSE](../LICENSE) |
+| Robot program, test sketches, PC programs, build pictures and gripper | Apache-2.0, like the original project: [LICENSE](../LICENSE) |
 | Our drawings and their player: [`faces/`](faces/) and the copies `raccoon.h`, `boxer.h` and `FaceStep.h` in the robot program | MIT: [faces/LICENSE](faces/LICENSE) |
 | `faces/examples/EyeMoods`, `faces/tools/render_eyes` and the pictures in `faces/images/eyes` | GPL-3.0-or-later: [text](faces/LICENSES/GPL-3.0.txt) |
 | **The compiled robot program** (the `.bin` file) | GPL-3.0-or-later as a whole, because it contains the RoboEyes library |
